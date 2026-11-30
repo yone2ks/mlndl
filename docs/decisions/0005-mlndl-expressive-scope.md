@@ -318,6 +318,7 @@ NetBox → mlndl アダプター実装時の参照表:
 | L2 トンネル (EoGRE / L2TPv3 / OTV) | Phase 2 で再判断 |
 | 別パラダイムプロトコル (PIM / MPLS-LDP / Segment Routing) | Phase 2+ |
 | **ポリシールーティング (PBR) / VRF 間のスタティックリーク (route leak / import-map)** (ラウンド4 Pass C で追加) | 上位ツール。D4 補則の問い 2 (転送テーブルの個別エントリ) |
+| **パッチパネル・中継盤 (前面 / 背面のポートの対応・盤の位置・配線の経路)** (2026-11-30 に追加) | DCIM (NetBox のケーブルと `trace()` など)。L1 リンクは端の機器の L1 IF どうしの 1 本で書き、経由する盤は `description` に書く。D4 補則の問い 5 (盤のポート番号は配線のための値で、構成図を読む人が関係を読む値ではない)。盤をノードにすると、L1 IF の対向を 1 ホップたどる導出 (VLAN の端点・セッションの通り道・ES の脚の検査) が盤で止まる |
 | **スタティックルート / デフォルトルート / redistribute / network 文** (ADR-0011 D2 で追加) | 上位ツール (Ansible / NetBox config context)。ホストのデフォルトゲートウェイは、同一サブネットの SVI の `ip` または `gateway_redundancy.vip` から導出できる |
 
 > **ADR-0011 D4 / D8 で改訂 (2026-10-04)**: 上表の「MAC アドレス全般」のうち、`gateway_redundancy` の
@@ -533,6 +534,7 @@ VLAN のポートの `node` は、ADR-0013 (Pass A) では「任意 (書けば�
 | D3-2・D4 補則 | 問い 5 (構成図の粒度) を追加。`anycast_mac` / `system_mac` をスコープ外に戻した | ADR-0022 (2026-11-08) |
 | D3-2 | EVPN Ethernet Segment を `layer1.ethernet_segments` として扱った (MLAG / vPC / MC-LAG と同じ形) | ADR-0023 (2026-11-08) |
 | D3-1 Phase 1 表 | `layer1.nodes` の `overrides` をなくした | ADR-0024 (2026-11-09) |
+| D3-2 | パッチパネル・中継盤をスコープ外に追加 (行き先は DCIM) | 5 つのエージェントの検討とユーザー判断 (2026-11-30) |
 
 ## References
 
