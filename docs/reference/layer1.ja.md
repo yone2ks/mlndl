@@ -78,6 +78,25 @@ L1 IF。物理ポート、VM の vNIC、コンテナの veth など。IP は持�
 
 MTU はリンクには書きません。MTU はインターフェースの設定で、リンク (ケーブル) の性質ではないためです ([ADR-0020](../decisions/0020-remove-l1-link-mtu.md))。
 
+### パッチパネルを経由するリンク
+
+パッチパネル・中継盤 (MDF / IDF・ラックの間のクロスコネクトなど) は書きません ([ADR-0005](../decisions/0005-mlndl-expressive-scope.md) D3-2)。
+パネルを何枚経由しても、リンクは端の機器の L1 IF どうしの 1 本で書き、経由する盤は `description` に書きます。
+
+```yaml
+links:
+  - id: link-leaf1-server1
+    endpoints: [leaf1-swp1, server1-eth0]
+    description: "pp-a 12 → pp-b 12"   # 書式は決めない。ツールはパースしない
+```
+
+盤の前面と背面のポートの対応、盤の位置、配線の経路は、DCIM (NetBox のケーブルと `trace()` など) で管理します。
+MLNDL には、DCIM がたどった両端を書きます。
+
+パネルを機器 (`role: patch-panel`) として書き、リンクを分けても YAML としては正しいですが、勧めません。
+VLAN の端点・セッションの通り道・Ethernet Segment の脚の検査は L1 IF の対向を 1 ホップたどるので、たどった先がパネルになります。
+パネルをはさんだ直結の BGP は通り道の食い違いで error になり、VLAN の端点はパネルで止まって照合されません。
+
 ## lags
 
 LAG。機器 1 台の上の port-channel / bond / ae です ([ADR-0023](../decisions/0023-per-device-lag-and-ethernet-segments.md) D1)。
