@@ -1,6 +1,6 @@
 # layer1
 
-物理の構成: 機器・L1 IF・リンク・LAG・Ethernet Segment。[リファレンスの目次](README.ja.md)
+構成の箱と線: 機器・L1 IF・リンク・LAG・Ethernet Segment。箱と線が物理か仮想かは問いません。ハイパーバイザ・VM・vSwitch・コンテナの veth も同じ形で書きます ([ADR-0030](../decisions/0030-vswitch-as-node.md))。[リファレンスの目次](README.ja.md)
 
 ```yaml
 layer1:
@@ -31,7 +31,7 @@ id を持つエントリの一覧は複数形です。以前の `lag` は `lags`
 
 ## nodes
 
-機器。物理機器・VM・コンテナを問わず、ネットワークの「箱」を表します。事業者網 (`role: provider-network`) もここに書きます。
+機器。物理機器・VM・コンテナ・vSwitch を問わず、ネットワークの「箱」を表します。事業者網 (`role: provider-network`) もここに書きます。
 
 | キー | 型 | 必須 | 参照先 | 説明 |
 |---|---|---|---|---|
@@ -54,19 +54,62 @@ IP-VPN・広域イーサ・インターネットなどの事業者網は、`role
 
 ## interfaces
 
-L1 IF。物理ポート、VM の vNIC、コンテナの veth など。IP は持たず、IP は [L3 IF](layer3.ja.md#interfaces) に書きます。
+L1 IF。物理ポート、VM の vNIC、vSwitch のポートとアップリンク、コンテナの veth など。IP は持たず、IP は [L3 IF](layer3.ja.md#interfaces) に書きます。
 
 | キー | 型 | 必須 | 参照先 | 説明 |
 |---|---|---|---|---|
 | `id` | id | ○ | | `<機器の id>-<ポート>` が慣例 (`leaf1-swp51`) |
 | `node` | id | ○ | `layer1.nodes` | この IF を持つ機器 |
 | `name` | 文字列 | | | 機器上の名前 (`swp51`、`Ethernet1/1`) |
-| `attaches_to` | `{node:}` / `{interface:}` | | `layer1.nodes` / `layer1.interfaces` | この IF を実現する基盤 (vNIC が載る物理 NIC など) |
+| `attaches_to` | `{node:}` / `{interface:}` | | `layer1.nodes` / `layer1.interfaces` | この IF を実現する基盤。vSwitch のアップリンクが載る vmnic、SR-IOV の VF や macvtap が載る PF など ([vSwitch](#仮想のスイッチ-vswitch)) |
 | `description` | 文字列 | | | |
+
+## 仮想のスイッチ (vSwitch)
+
+vSwitch・Linux bridge・OVS の bridge・Hyper-V の Virtual Switch は、**ホストごとの L1 の機器**として書きます ([ADR-0030](../decisions/0030-vswitch-as-node.md))。
+
+```yaml
+layer1:
+  nodes:
+    - {id: esxi-01, role: hypervisor, implementation: physical}
+    - {id: vsw-esxi01-prod, role: vswitch, attaches_to: esxi-01}        # implementation は書かない
+    - {id: vfw-a1, role: firewall, implementation: vm, attaches_to: esxi-01}
+  interfaces:
+    - {id: esxi-01-vmnic0, node: esxi-01, name: vmnic0}                  # 物理 NIC はホストのもの
+    - {id: vsw-esxi01-prod-uplink0, node: vsw-esxi01-prod, name: uplink0,
+       attaches_to: {interface: esxi-01-vmnic0}}                         # アップリンクは vmnic の上に載る
+    - {id: port-vfw-a1-port1, node: vsw-esxi01-prod, name: vfw-a1.port1} # vSwitch のポート
+    - {id: vfw-a1-port1, node: vfw-a1, name: port1}                      # VM の vNIC
+  links:
+    - {id: link-tor1-esxi01, endpoints: [tor1-swp1, esxi-01-vmnic0], link_speed: 25G}   # 物理ケーブル
+    - {id: link-vfw-a1-p1, endpoints: [vfw-a1-port1, port-vfw-a1-port1]}               # 仮想の線
+```
+
+- **何を機器にするか**: ホストの上に同じ種類のものを複数作れ、L1 IF がそのどれか 1 つに専属で属する転送の実体です。vSS / vDS のホストのインスタンス、Hyper-V の Virtual Switch と SET、Linux bridge (`br0` / `docker0` / `virbr0`)、OVS の bridge が当たります。アップリンクのない内部用の vSwitch も機器です。
+  物理スイッチの中の VLAN-aware bridge や VLAN は機器にせず、[VLAN](layer2.ja.md#vlans) と [bridge](layer2.ja.md#bridges) で書きます
+- **vSwitch**: `role: vswitch` (推奨語彙。注釈で、validator は読みません) と `attaches_to: <ホスト>` を書きます。`implementation` と `device_type` は書きません。vDS は 1 つの箱にせず、ホストごとに 1 つ書きます (転送はホストごとに閉じ、ホストどうしは ToR を通るため)
+- **アップリンク**: vSwitch の L1 IF にし、`attaches_to: {interface: <vmnic>}` で vmnic の上に載せます。vmnic とは線で結びません。物理ケーブルの端は vmnic のままです。vDS の LAG は vSwitch の [LAG](#lags) で、メンバーはアップリンクです
+- **VM の vNIC・ホストの vmk・コンテナの veth**: vSwitch のポートと仮想の線 (L1 リンク) で結びます。ホストの管理 IP は、ホストの L1 IF (vmk0 / mgmt0) をポートと線で結び、その L1 IF に [L3 IF](layer3.ja.md#interfaces) を載せます。Linux で `br0` 自体に IP を振る構成も、この形に展開して書きます
+- **SR-IOV の VF と macvtap**: vSwitch を通りません。ホストの L1 IF にして PF / 親の NIC の上に `{interface:}` で載せ、VM の vNIC と線で結びます。1 つの PF にいくつ載せてもかまいません
+- **VLAN のポート**: vSwitch のポートとアップリンク (の LAG)、VF に書きます。vNIC とホストは VLAN のポートを持ちません。タグを付ける場所は access / trunk の組み合わせで書けます (VST は vSwitch のポートが access でアップリンクが trunk、VGT はポートも trunk)
+- **LAG を組まないアップリンク**: VLAN に複数並べると、両方が転送しているように読めます。どれが転送するか (active / standby) は書きません ([ADR-0022](../decisions/0022-diagram-granularity.md))
+- **VM の配置**: VM の `attaches_to` と vNIC の線の相手は、ある時点の配置を書いたものです。vMotion を追いかけません。VM 向けのポートの id は、vNIC の id に `port-` を付けたものにしてホスト名を入れないと、VM を移すときに直すのは VM の `attaches_to` とポートの `node` だけになります (規約。ADR-0030 D10)。クラスタはホストに `labels: {cluster: <名前>}` で書きます
+
+### 載る関係と線の規則
+
+L1 IF の `attaches_to: {interface:}` と L1 リンクには、次の規則があります。どれも error です ([ADR-0030](../decisions/0030-vswitch-as-node.md) D6)。
+
+1. 1 つの L1 IF は、L1 リンク 1 本の端にしかなれない
+2. L1 IF が載る先は、自分の機器の L1 IF か、自分の機器が `attaches_to` で載るホストの L1 IF (vSwitch のアップリンクは自分のホストの vmnic に載せる)
+3. 1 つの L1 IF の上に載る、別の機器の L1 IF は 1 つまで (1 つの vmnic を 2 つの vSwitch や 2 つのアップリンクで使わない)。同じ機器の L1 IF (VF など) はいくつでも載せられる
+4. ホストに載る機器の線は、同じホストの中だけ (相手は同じホストに載る機器か、ホスト自身)
+5. 別の機器の L1 IF の上に載る L1 IF は、L1 リンクの端にならない (載る関係と線のどちらか一方で書く)
+
+ブレークアウトのポートは別々の L1 IF なので、1. には当たりません。光のタップは、タップの機器を間に挟んで書きます。
 
 ## links
 
-2 つの L1 IF をつなぐ物理リンク (ケーブル・回線)。2 点間の専用線やダークファイバもここに書きます。
+2 つの L1 IF をつなぐリンク (ケーブル・回線)。2 点間の専用線やダークファイバもここに書きます。VM の vNIC と vSwitch のポートを結ぶ仮想の線もリンクです ([vSwitch](#仮想のスイッチ-vswitch))。
 
 | キー | 型 | 必須 | 参照先 | 説明 |
 |---|---|---|---|---|
@@ -77,6 +120,8 @@ L1 IF。物理ポート、VM の vNIC、コンテナの veth など。IP は持�
 | `description` | 文字列 | | | 回線 ID・契約帯域・事業者名など ([ADR-0017](../decisions/0017-sites-and-wan.md) D4) |
 
 MTU はリンクには書きません。MTU はインターフェースの設定で、リンク (ケーブル) の性質ではないためです ([ADR-0020](../decisions/0020-remove-l1-link-mtu.md))。
+
+VM の vNIC と vSwitch のポートを結ぶ仮想の線には、`link_speed` を書かないでください。VMXNET3 や virtio が示す 10G などの速度は、実際の帯域とは関係ありません ([ADR-0030](../decisions/0030-vswitch-as-node.md) D7。検査はしません)。
 
 ### パッチパネルを経由するリンク
 
@@ -93,7 +138,8 @@ links:
 盤の前面と背面のポートの対応、盤の位置、配線の経路は、DCIM (NetBox のケーブルと `trace()` など) で管理します。
 MLNDL には、DCIM がたどった両端を書きます。
 
-パネルを機器 (`role: patch-panel`) として書き、リンクを分けても YAML としては正しいですが、勧めません。
+パネルを機器 (`role: patch-panel`) として書き、リンクを分けることもできますが、勧めません。
+書くなら、盤の前面と背面は別の L1 IF にします。1 つの L1 IF を 2 本のリンクの端にすると error です ([ADR-0030](../decisions/0030-vswitch-as-node.md) D6 (1))。
 VLAN の端点・セッションの通り道・Ethernet Segment の脚の検査は L1 IF の対向を 1 ホップたどるので、たどった先がパネルになります。
 パネルをはさんだ直結の BGP は通り道の食い違いで error になり、VLAN の端点はパネルで止まって照合されません。
 

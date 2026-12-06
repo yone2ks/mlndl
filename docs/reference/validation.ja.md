@@ -58,6 +58,11 @@ MLNDL のファイルが正しいかどうかの検査と、その重さ (severi
 | **Ethernet Segment**: `members` が 2 つ以上で、`{lag:}` か `{interface:}` のどちらか一方 (型)。同じ機器の脚が 2 つない。1 つの脚 (と、その L1 IF) が 2 つの ES に入っていない。LAG とそのメンバーを併記していない。脚どうしが L1 リンクでつながっていない (ピアリンクを脚にした疑い) | error |
 | **Ethernet Segment**: 脚に LAG のメンバーの IF を書いている (`{lag:}` を促す) | warning |
 | **LAG の束ね方**: `lacp` を書くなら `mode` を書いている (`lacp: {}` は誤り)。`min_links` が 1 以上 | error |
+| **載る関係と線** ([ADR-0030](../decisions/0030-vswitch-as-node.md) D6): 1 つの L1 IF が L1 リンク 2 本の端になっていない | error |
+| **載る関係と線**: L1 IF の `attaches_to: {interface:}` の先が、自分の機器か、自分の機器が載るホストの L1 IF | error |
+| **載る関係と線**: 1 つの L1 IF の上に、別の機器の L1 IF が 2 つ以上載っていない (同じ機器の L1 IF は数えない) | error |
+| **載る関係と線**: ホストに載る機器の L1 リンクの相手が、同じホストに載る機器かホスト自身 | error |
+| **載る関係と線**: 別の機器の L1 IF の上に載る L1 IF が、L1 リンクの端になっていない | error |
 
 ## layer2 ([layer2.md](layer2.ja.md))
 

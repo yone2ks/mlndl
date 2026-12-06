@@ -18,6 +18,7 @@ ADR の本文に残る「Phase 2 で」「Phase 3+ で」は、この一覧の�
 | 検査を外から足す仕組み (ValidationPlugin)。運用慣行の検査や `role` の書き間違いの検出 | ADR-0004 D-4、ADR-0003 | 利用側のツールが、mlndl のコアに入れない検査を足したくなったとき |
 | RFC 8345 のエクスポーター | ADR-0001 D7 | RFC 8345 の形で受け取るツールとつなぐとき |
 | 元のシステムの主キー (`meta.source_refs`) | ADR-0002 | NetBox などから MLNDL を作るアダプターを書くとき |
+| エクスポーターで VM の出口の経路や、逆向き (どの IF が載っているか) の `attached_interfaces` を出す | ADR-0030 D9 | ndl-viz で VM の出口を表示するとき |
 
 ## L1
 
@@ -27,20 +28,25 @@ ADR の本文に残る「Phase 2 で」「Phase 3+ で」は、この一覧の�
 | クラウドの表現 (`location` / `provider`、subnet の扱い、VPC ピアリングなど) | drafts/0008 | 同上 |
 | 障害軸の構造化 (`fault_domains:` など) | ADR-0009、`docs/label-vocabulary.md` | `blast_radius` の問い合わせを作るとき |
 | `labels` を L1 ノード以外 (リンク・LAG・VLAN・VRF など) にも持たせる | drafts/0008 | ノード以外に分類を付けたい例が出たとき |
-| `attaches_to` を複数にする (multi-homing) | ADR-0001 D4 | vSwitch / dvSwitch の設計 (drafts/0007) を進めるとき |
+| `attaches_to` を複数にする (multi-homing) | ADR-0001 D4、ADR-0030 (vSwitch はホストごとの機器にし、複数にしなかった) | 1 つの実体が 2 つの基盤に同時に載る例が出たとき |
 | インターフェース単位の MTU (L3 IF または L1 IF。何の MTU か・名前・両端の食い違いの検査)。L1 リンクの `mtu` は ADR-0020 でなくした | ADR-0020 D4、ADR-0011、ADR-0018 | OSPF の MTU 不一致・事業者網の MTU・RoCE などを検査したくなったとき |
 | `link_speed` を数値 (bps) に直す関数と、エクスポーターの数値の出力 | ADR-0021 D4 | 速度を比べる検査や、速度で線の太さを変える表示が要るようになったとき |
 | LAG のメンバーの速度がそろっているかの検査 | ADR-0021 | 上の数値への変換を足すとき |
 | `link_speed` の `P` 以上の単位 | ADR-0021 D1 | 1 本のリンクが 1000T を超える速度が出たとき |
 | ブレークアウト (100G → 4×25G の親子関係) | ADR-0005 D3-2 | ブレークアウトのあるトポロジーを書く必要が出たとき |
 | 物理配置 (ラックの U 位置・キャビネット) | ADR-0005 D3-2 | ラックの中の位置まで要るとき。サイトとラックの所属は `labels` で書ける (ADR-0017) |
-| 機器の中に L1 IF を書く糖衣 (ADR-0019) | 保留 (2026-11-05)。下書きは main にない | 利用者が再開を求めたとき |
+| 機器の中に L1 IF を書く糖衣 (ADR-0019) | 保留 (2026-11-05)。下書きは main にない | 利用者が再開を求めたとき。L1 IF の `attaches_to` (ADR-0030 のアップリンク・VF) を扱える形で |
 
 ## L2
 
 | 項目 | 先送りした場所 | 始めるきっかけ |
 |---|---|---|
-| vNIC と vSwitch / dvSwitch (`layer2.bridges` の `type` / `nodes` / `uplinks`、VLAN との関係) | drafts/0007、ADR-0018 | ハイパーバイザの中の L2 を書く必要が出たとき |
+| dvSwitch のまとまり (ホストごとの vSwitch を 1 つの vDS として束ねる一覧。ES と同じ「機器ごとのものを束ねる」形) | ADR-0030 | 管理面の 1 つの vDS を参照したい利用例が出たとき |
+| 「vSwitch のアップリンクの一部しか VLAN にない」の warning | ADR-0030 | LAG を組まないアップリンクの書き漏れを拾いたくなったとき |
+| 「同じ `labels.cluster` のホストの vSwitch のどれかに、VM の VLAN が通っていない」の warning (vMotion で移ると切れる) | ADR-0030 D10 | クラスタを書いた利用例が出て、label のキーを validator が読むことを決めるとき (今は validator は label を読まない) |
+| DPU / SmartNIC の内部スイッチ | ADR-0030 D7 | 内部スイッチを図に出す必要が出たとき。vSwitch と同じ形で書けるかを確かめてから |
+| NSX の分散ルーターと分散 FW、オーバーレイのセグメント | ADR-0030 D7 | L3 の機能を持つ転送の実体を書く必要が出たとき (ADR-0011 D9 との両立を決める) |
+| ネットワーク名前空間 (netns) を L1 の機器にするか | ADR-0030 D7 | コンテナのネットワークを netns の単位で書く必要が出たとき |
 | EVPN の advertise フラグ (`advertise-default-gw` / `advertise-svi-ip` / `advertise-pip`) | ADR-0005 D3-1 (「含む」と予告済み) | ADR-0005 の再設計 (drafts/0005v2) を始めるとき、または MLAG + Symmetric IRB の例で必要になったとき |
 | Ethernet Segment の脚にサブ IF (`{subinterface:}`。論理 IF に直接 ESI を付ける構成) | ADR-0023 D3 | その構成を書く必要が出たとき。`members` はキー付きの形なので加算的に足せる |
 | 機器ごとに書く L3 IF・サブ IF が、Ethernet Segment の脚の一部の機器にしかない (warning) | ADR-0023 D7 | routed の MLAG の片側だけに L3 IF を書く誤りを拾いたくなったとき |

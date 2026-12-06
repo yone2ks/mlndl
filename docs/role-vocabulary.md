@@ -11,7 +11,7 @@
 
 ## 推奨語彙 (CANONICAL_ROLES)
 
-以下の 9 語が推奨値として定義されています。`src/mlndl/constants.py` の `CANONICAL_ROLES` と同一の語彙です。
+以下の 10 語が推奨値として定義されています。`src/mlndl/constants.py` の `CANONICAL_ROLES` と同一の語彙です。
 
 | role | 意味 | 想定 implementation | 備考 |
 |------|------|---------------------|------|
@@ -24,6 +24,7 @@
 | `load-balancer` | L3〜L7 の負荷分散デバイス | physical / vm / container | F5 / Citrix / NGINX / ECMP ルーター |
 | `hypervisor` | Type-1 / Type-2 ハイパーバイザを提供するホスト | physical / vm (ネステッド) | ⚠️ `implementation: container` との組み合わせは **normative error** (ADR-0004 D-1) |
 | `management` | アウトオブバンド管理ネットワーク専用デバイス | physical / vm | Jump host / Bastion / OOB スイッチ |
+| `vswitch` | ホストの中で VM・vmk・コンテナのフレームを転送する実体 (vSS、vDS のホストごとのインスタンス、Hyper-V の Virtual Switch、Linux bridge、OVS の bridge) | 書かない | `attaches_to` でホストに載せ、`implementation` と `device_type` は書かない。書き方は [ADR-0030](decisions/0030-vswitch-as-node.md) |
 
 ---
 
@@ -39,8 +40,8 @@
 
 | 状況 | ndl-viz の動作 |
 |------|---------------|
-| role が上記 9 語に一致 | 対応する既定スタイル (アイコン・色・配置) を適用 |
-| role が 9 語以外 (例: `tap-aggregator`) | 汎用アイコンで、role の文字列をそのまま表示する。色は文字列から決める (同じ文字列は同じ色) |
+| role が上記 10 語に一致 | 対応する既定スタイル (アイコン・色・配置) を適用 |
+| role が 10 語以外 (例: `tap-aggregator`) | 汎用アイコンで、role の文字列をそのまま表示する。色は文字列から決める (同じ文字列は同じ色) |
 | role が未設定 (`null`) | フォールバックスタイルを適用。警告は出力しない |
 
 ---
@@ -66,11 +67,11 @@ NetBox から mlndl YAML に変換する際のアダプター参照表 (informat
 
 ## 推奨しない語彙
 
-以下は **mlndl L1 スコープには属さない** ため推奨語彙に含みません:
+以下は推奨語彙に含みません:
 
 | 語彙 | 理由 | 代替表現 |
 |------|------|---------|
-| `vswitch`, `dvswitch` | ソフトウェア機能であり L1 物理「箱」ではない | `layer2.bridges` 等で設計予定 (drafts/0007。ADR-0018 で bridge の最小の形だけ実装済み) |
+| `dvswitch` | vDS もフレームを転送するのはホストごとのインスタンス。複数のホストにまたがる 1 つの箱に書くと、ホストどうしが L2 で直結しているように読める | ホストごとに `vswitch` を書く ([ADR-0030](decisions/0030-vswitch-as-node.md) D2) |
 | `isp`, `carrier-network`, `transit`, `cloud` (事業者網の箱として) | 狭い (`isp` はインターネット、`carrier-network` は通信事業者に寄る)、または別の意味と衝突する (`transit` は BGP の transit) | `provider-network` (ADR-0017 D3) |
 | `eor` (End of Row) | 物理配置概念であり論理 role 軸と直交 | `leaf` または `core` で表現 |
 | `router` | 機能ではなく実装タイプ。`border`/`core` 等で役割を示すほうが明確 | — |

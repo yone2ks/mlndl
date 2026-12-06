@@ -1,0 +1,74 @@
+ndl_version: "1.0"
+
+meta:
+  name: mobility-m2a-after-neutral-ids
+  description: |
+    アプローチ (a): ADR-0030 の現構文のまま、vSwitch のポート id に host を入れない。
+    vfw-a1 を esxi-01 → esxi-02 に移した「後」の状態。
+    「前」との差分は 2 行 (1 vNIC の場合。1 + N):
+      - layer1.nodes の vfw-a1.attaches_to                1 行
+      - layer1.interfaces の port-vfw-a1 の node          N 行
+    リンクの endpoints と VLAN の access_ports の参照は、ポート id が中立なので動かない。
+    ただし vSwitch 自体がホストごとの機器なので、ポートの node 行だけは必ず付いて回る。
+    実機の見本 (2 vNIC) なら 3 行 (m1 の 7 行 → 3 行に短縮)。
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - {id: tor1, role: leaf, implementation: physical}
+    - {id: esxi-01, role: hypervisor, implementation: physical}
+    - {id: esxi-02, role: hypervisor, implementation: physical}
+    - {id: vsw-esxi01-prod, role: vswitch, attaches_to: esxi-01}
+    - {id: vsw-esxi02-prod, role: vswitch, attaches_to: esxi-02}
+    - {id: vfw-a1, role: firewall, implementation: vm, attaches_to: esxi-02}    # ★ 1 行目: 前は esxi-01
+    - {id: vfw-a2, role: firewall, implementation: vm, attaches_to: esxi-01}
+
+  interfaces:
+    - {id: tor1-swp1, node: tor1, name: swp1}
+    - {id: tor1-swp2, node: tor1, name: swp2}
+    - {id: esxi-01-vmnic0, node: esxi-01, name: vmnic0}
+    - {id: esxi-02-vmnic0, node: esxi-02, name: vmnic0}
+    - {id: vsw-esxi01-prod-uplink0, node: vsw-esxi01-prod, name: uplink0,
+       attaches_to: {interface: esxi-01-vmnic0}}
+    - {id: vsw-esxi02-prod-uplink0, node: vsw-esxi02-prod, name: uplink0,
+       attaches_to: {interface: esxi-02-vmnic0}}
+    # ポート id は VM 側の命名のみ。ホスト名は入れない。name は機器から見た表示名なのでそのまま
+    - {id: port-vfw-a1, node: vsw-esxi02-prod, name: vfw-a1.port1}              # ★ 2 行目: 前は node が vsw-esxi01-prod
+    - {id: port-vfw-a2, node: vsw-esxi01-prod, name: vfw-a2.port1}
+    - {id: vfw-a1-port1, node: vfw-a1, name: port1}
+    - {id: vfw-a2-port1, node: vfw-a2, name: port1}
+
+  links:
+    - {id: link-tor1-esxi01, endpoints: [tor1-swp1, esxi-01-vmnic0], link_speed: 25G, link_role: access}
+    - {id: link-tor1-esxi02, endpoints: [tor1-swp2, esxi-02-vmnic0], link_speed: 25G, link_role: access}
+    - {id: link-vfw-a1, endpoints: [vfw-a1-port1, port-vfw-a1]}                 # 動かない (ポート id が中立)
+    - {id: link-vfw-a2, endpoints: [vfw-a2-port1, port-vfw-a2]}
+
+layer2:
+  vlans:
+    - id: vlan-110
+      vlan_id: 110
+      trunk_ports:
+        - {interface: tor1-swp1}
+        - {interface: tor1-swp2}
+        - {interface: vsw-esxi01-prod-uplink0}
+        - {interface: vsw-esxi02-prod-uplink0}
+      access_ports:
+        - {interface: port-vfw-a1}                                              # 動かない
+        - {interface: port-vfw-a2}
+
+layer3:
+  interfaces:
+    - {id: tor1-vlan110, node: tor1, name: vlan110, attaches_to: {vlan: vlan-110}, ip: 10.110.0.1/24}
+    - id: vfw-a1-port1-l3
+      node: vfw-a1
+      name: port1
+      attaches_to: {interface: vfw-a1-port1}
+      ip: 10.110.0.11/24
+      gateway_redundancy: [{mode: vrrp, group_id: 110, vip: 10.110.0.254, priority: 110}]
+    - id: vfw-a2-port1-l3
+      node: vfw-a2
+      name: port1
+      attaches_to: {interface: vfw-a2-port1}
+      ip: 10.110.0.12/24
+      gateway_redundancy: [{mode: vrrp, group_id: 110, vip: 10.110.0.254, priority: 100}]

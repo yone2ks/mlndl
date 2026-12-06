@@ -1,0 +1,75 @@
+ndl_version: "1.0"
+
+meta:
+  name: mobility-m4c-cluster
+  description: |
+    アプローチ (c): クラスタを L1 ノード (role: cluster) にして、VM は attaches_to: cluster-prod
+    と書く。ホストは labels: {cluster: prod} でクラスタに属させる (parent は未実装)。
+    vNIC は L1 リンクで vSwitch とは結べない (vSwitch はホストごとなので、どのホストか
+    決まらないと行き先がない)。VLAN の access_ports に vNIC を直接書く (= b と同じ)。
+    vfw-a1 を esxi-01 → esxi-02 に移した「後」の状態。
+    「前」との差分は 0 行:
+      - VM は cluster-prod に attaches_to しているので、ホスト間の移動で何も変わらない。
+    失うもの:
+      1. b と同じく vm_egress_paths と vlan_endpoints が届かない。
+      2. 「VRRP の組が同じホスト」の読み取りが完全に消える。vfw-a1 / vfw-a2 とも
+         attaches_to: cluster-prod で、どちらのホストに居るかを言語の中で表せない。
+         隠れた単一障害点 (元の見本 (1) の論点) が見えない。
+      3. 障害波及の軸「ホスト 1 台が落ちたら何が止まるか」が引けない。
+         (clusterが落ちれば全部止まる、しか言えない)。
+    残るもの:
+      - 論理の関係 (L2/L3 の繋がり) だけは変わらない。
+    L1 の検査 (ADR-0030 D6) の扱い:
+      - vNIC は L1 リンクを持たないので D6 1/4/5 に当たらない。
+      - vfw-a1 の host は cluster-prod。vmnic は tor1 と繋がる物理リンクだけ。
+        両者は L1 リンクで交差しないので、D6 4 (別ホスト間の線) にも当たらない。
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - {id: tor1, role: leaf, implementation: physical}
+    # cluster-prod は L1 ノード。role は自由文字列 (ADR-0003 D1)
+    - {id: cluster-prod, role: cluster}
+    - {id: esxi-01, role: hypervisor, implementation: physical, labels: {cluster: prod}}
+    - {id: esxi-02, role: hypervisor, implementation: physical, labels: {cluster: prod}}
+    - {id: vfw-a1, role: firewall, implementation: vm, attaches_to: cluster-prod}    # 移動しても変わらない
+    - {id: vfw-a2, role: firewall, implementation: vm, attaches_to: cluster-prod}
+
+  interfaces:
+    - {id: tor1-swp1, node: tor1, name: swp1}
+    - {id: tor1-swp2, node: tor1, name: swp2}
+    - {id: esxi-01-vmnic0, node: esxi-01, name: vmnic0}
+    - {id: esxi-02-vmnic0, node: esxi-02, name: vmnic0}
+    - {id: vfw-a1-port1, node: vfw-a1, name: port1}
+    - {id: vfw-a2-port1, node: vfw-a2, name: port1}
+
+  links:
+    - {id: link-tor1-esxi01, endpoints: [tor1-swp1, esxi-01-vmnic0], link_speed: 25G, link_role: access}
+    - {id: link-tor1-esxi02, endpoints: [tor1-swp2, esxi-02-vmnic0], link_speed: 25G, link_role: access}
+
+layer2:
+  vlans:
+    - id: vlan-110
+      vlan_id: 110
+      trunk_ports:
+        - {interface: tor1-swp1}
+        - {interface: tor1-swp2}
+      access_ports:
+        - {interface: vfw-a1-port1}
+        - {interface: vfw-a2-port1}
+
+layer3:
+  interfaces:
+    - {id: tor1-vlan110, node: tor1, name: vlan110, attaches_to: {vlan: vlan-110}, ip: 10.110.0.1/24}
+    - id: vfw-a1-port1-l3
+      node: vfw-a1
+      name: port1
+      attaches_to: {interface: vfw-a1-port1}
+      ip: 10.110.0.11/24
+      gateway_redundancy: [{mode: vrrp, group_id: 110, vip: 10.110.0.254, priority: 110}]
+    - id: vfw-a2-port1-l3
+      node: vfw-a2
+      name: port1
+      attaches_to: {interface: vfw-a2-port1}
+      ip: 10.110.0.12/24
+      gateway_redundancy: [{mode: vrrp, group_id: 110, vip: 10.110.0.254, priority: 100}]

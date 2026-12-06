@@ -1,0 +1,74 @@
+ndl_version: "1.0"
+
+meta:
+  name: mobility-m3b-vnic-direct
+  description: |
+    アプローチ (b): VM の vNIC を vSwitch と線で結ばず、VLAN の access_ports に vNIC を
+    直接書く。VM の attaches_to はホストを書いておく (読み取りの「同じホスト」は残す)。
+    ADR-0030 の前の形に近い。
+    vfw-a1 を esxi-01 → esxi-02 に移した「後」の状態。
+    「前」との差分は 1 行 (vNIC の数によらず):
+      - layer1.nodes の vfw-a1.attaches_to                1 行
+    失うもの:
+      1. VM が外へ出る経路 (vm_egress_paths): vNIC が L1 リンクに繋がらないので、
+         どの vmnic・どの ToR から出るかを参照でたどれない。
+      2. VLAN の端点の IP サブネットの照合 (ADR-0013 D7 info): vlan_endpoints は
+         「ポート → L1 リンクの対向 → L3 IF」を要求する。vNIC が L1 リンクを持たないので、
+         この VLAN では info が出なくなる (SVI 10.110.0.0/24 に VM の IP が入っているかの
+         自動の確認がなくなる)。
+      3. vSwitch 自体を表現しないので、ホストに vSwitch が何面あるか・どの vmnic を
+         どのスイッチが使うかが書けない。1 台のホストで同じ VLAN 番号を別の L2 に
+         使う構成が書けない (ADR-0030 の動機の 1 つが消える)。
+    残るもの:
+      - 「VRRP の組が同じホスト」の読み取り: vfw-a1 / vfw-a2 の attaches_to を比べれば
+        分かる (前: 同じ esxi-01、後: 分かれた)。
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - {id: tor1, role: leaf, implementation: physical}
+    - {id: esxi-01, role: hypervisor, implementation: physical}
+    - {id: esxi-02, role: hypervisor, implementation: physical}
+    - {id: vfw-a1, role: firewall, implementation: vm, attaches_to: esxi-02}    # ★ 1 行だけ: 前は esxi-01
+    - {id: vfw-a2, role: firewall, implementation: vm, attaches_to: esxi-01}
+
+  interfaces:
+    - {id: tor1-swp1, node: tor1, name: swp1}
+    - {id: tor1-swp2, node: tor1, name: swp2}
+    - {id: esxi-01-vmnic0, node: esxi-01, name: vmnic0}
+    - {id: esxi-02-vmnic0, node: esxi-02, name: vmnic0}
+    - {id: vfw-a1-port1, node: vfw-a1, name: port1}
+    - {id: vfw-a2-port1, node: vfw-a2, name: port1}
+
+  links:
+    # 物理ケーブルだけ。vNIC は線を持たない
+    - {id: link-tor1-esxi01, endpoints: [tor1-swp1, esxi-01-vmnic0], link_speed: 25G, link_role: access}
+    - {id: link-tor1-esxi02, endpoints: [tor1-swp2, esxi-02-vmnic0], link_speed: 25G, link_role: access}
+
+layer2:
+  vlans:
+    - id: vlan-110
+      vlan_id: 110
+      trunk_ports:
+        - {interface: tor1-swp1}
+        - {interface: tor1-swp2}
+      access_ports:
+        # vNIC を直接書く。VM が移動しても、ここは動かない (attaches_to だけが変わる)
+        - {interface: vfw-a1-port1}
+        - {interface: vfw-a2-port1}
+
+layer3:
+  interfaces:
+    - {id: tor1-vlan110, node: tor1, name: vlan110, attaches_to: {vlan: vlan-110}, ip: 10.110.0.1/24}
+    - id: vfw-a1-port1-l3
+      node: vfw-a1
+      name: port1
+      attaches_to: {interface: vfw-a1-port1}
+      ip: 10.110.0.11/24
+      gateway_redundancy: [{mode: vrrp, group_id: 110, vip: 10.110.0.254, priority: 110}]
+    - id: vfw-a2-port1-l3
+      node: vfw-a2
+      name: port1
+      attaches_to: {interface: vfw-a2-port1}
+      ip: 10.110.0.12/24
+      gateway_redundancy: [{mode: vrrp, group_id: 110, vip: 10.110.0.254, priority: 100}]
