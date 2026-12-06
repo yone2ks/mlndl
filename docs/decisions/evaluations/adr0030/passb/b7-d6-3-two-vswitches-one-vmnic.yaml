@@ -1,0 +1,50 @@
+ndl_version: "1.0"
+
+# ADR-0030 Pass B b7: D6 (3) の誤り — 2 つの vSwitch が同じ vmnic をアップリンクにする
+#
+# 誤りの箇所: esxi-01-vmnic0 の上に、別の機器の L1 IF が 2 つ載っている:
+#             vsw-esxi01-prod-up0 (node: vsw-esxi01-prod) と
+#             vsw-esxi01-dmz-up0 (node: vsw-esxi01-dmz)。
+#             D6 (3) の例外は「同じ機器の IF が複数載る」(SR-IOV の VF) のみ。別の機器は許さない
+#
+# 今の mlndl は D6 (3) を実装していないので --strict でも通る (黙って通ってしまう)
+
+meta:
+  name: d6-3-two-vswitches-one-vmnic
+
+layer1:
+  nodes:
+    - { id: tor1, role: leaf, implementation: physical }
+    - { id: esxi-01, role: hypervisor, implementation: physical }
+    - { id: vsw-esxi01-prod, role: vswitch, attaches_to: esxi-01 }
+    - { id: vsw-esxi01-dmz, role: vswitch, attaches_to: esxi-01 }     # 別の vSwitch
+    - { id: vm-a, role: server, implementation: vm, attaches_to: esxi-01 }
+
+  interfaces:
+    - { id: tor1-swp1, node: tor1, name: swp1 }
+    - { id: esxi-01-vmnic0, node: esxi-01, name: vmnic0 }
+    # 誤りの書き方: 同じ vmnic (esxi-01-vmnic0) に別のノードのアップリンクが 2 つ載る
+    - { id: vsw-esxi01-prod-up0, node: vsw-esxi01-prod, name: uplink0,
+         attaches_to: {interface: esxi-01-vmnic0} }
+    - { id: vsw-esxi01-dmz-up0, node: vsw-esxi01-dmz, name: uplink0,
+         attaches_to: {interface: esxi-01-vmnic0} }                   # ← D6 (3) の誤り
+    - { id: vsw-esxi01-prod-vm-a, node: vsw-esxi01-prod, name: vm-a.eth0 }
+    - { id: vm-a-eth0, node: vm-a, name: eth0 }
+
+  links:
+    - { id: link-tor1-esxi01, endpoints: [tor1-swp1, esxi-01-vmnic0] }
+    - { id: link-vm-a, endpoints: [vm-a-eth0, vsw-esxi01-prod-vm-a] }
+
+layer2:
+  vlans:
+    - id: vlan-100
+      vlan_id: 100
+      trunk_ports:
+        - {interface: tor1-swp1}
+        - {interface: vsw-esxi01-prod-up0}
+      access_ports:
+        - {interface: vsw-esxi01-prod-vm-a}
+
+layer3:
+  interfaces:
+    - { id: vm-a-eth0-l3, node: vm-a, name: eth0, attaches_to: {interface: vm-a-eth0}, ip: 10.100.0.21/24 }

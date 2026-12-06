@@ -1,0 +1,62 @@
+ndl_version: "1.0"
+
+# ADR-0030 D6 (4) の誤り
+#
+# 何を確かめるか:
+#   - L1 リンクの片端の機器がホスト H に attaches_to で載るなら、もう片端の機器は H 自身か、
+#     H に載る機器 (vSwitch、別の VM、VF など) でなければならない
+#
+# 誤りの箇所:
+#   vm-a は attaches_to: esxi-01 (esxi-01 の上)。しかし link-vm-a の相手が
+#   port-vm-a-eth0 (attaches_to: esxi-02 の vSwitch のポート)。
+#   vm-a の vNIC が別のホストの vSwitch に渡ることは実機ではありえない (★印)。
+#   正しくは、vm-a-eth0 は同じホスト esxi-01 の vSwitch (vsw-esxi-01-dvs0) のポートと結ぶ。
+#
+# 期待する結果:
+#   - ADR-0030 D6 (4) の error が 1 つだけ出る (tests/test_vswitch.py)
+
+meta:
+  name: invalid-vswitch-link-ends-at-wrong-host
+
+layer1:
+  nodes:
+    - { id: tor1, role: leaf, implementation: physical }
+    - { id: esxi-01, role: hypervisor, implementation: physical }
+    - { id: esxi-02, role: hypervisor, implementation: physical }
+    - { id: vsw-esxi-01-dvs0, role: vswitch, attaches_to: esxi-01 }
+    - { id: vsw-esxi-02-dvs0, role: vswitch, attaches_to: esxi-02 }
+    - { id: vm-a, role: server, implementation: vm, attaches_to: esxi-01 }   # esxi-01 の上
+
+  interfaces:
+    - { id: tor1-swp1, node: tor1, name: swp1 }
+    - { id: tor1-swp2, node: tor1, name: swp2 }
+    - { id: esxi-01-vmnic0, node: esxi-01, name: vmnic0 }
+    - { id: esxi-02-vmnic0, node: esxi-02, name: vmnic0 }
+    - { id: vsw-esxi-01-dvs0-uplink0, node: vsw-esxi-01-dvs0, name: uplink0,
+         attaches_to: {interface: esxi-01-vmnic0} }
+    - { id: vsw-esxi-02-dvs0-uplink0, node: vsw-esxi-02-dvs0, name: uplink0,
+         attaches_to: {interface: esxi-02-vmnic0} }
+    - { id: port-vm-a-eth0, node: vsw-esxi-02-dvs0, name: vm-a.eth0 }   # 誤って esxi-02 側に置いたポート
+    - { id: vm-a-eth0, node: vm-a, name: eth0 }
+
+  links:
+    - { id: link-tor1-esxi-01, endpoints: [tor1-swp1, esxi-01-vmnic0], link_speed: 10G }
+    - { id: link-tor1-esxi-02, endpoints: [tor1-swp2, esxi-02-vmnic0], link_speed: 10G }
+    # 誤りの書き方: vm-a (esxi-01 の上) の vNIC が、esxi-02 の vSwitch のポートと結ばれる
+    - { id: link-vm-a, endpoints: [vm-a-eth0, port-vm-a-eth0] }   # ★ 検査 (4) 違反
+
+layer2:
+  vlans:
+    - id: vlan-100
+      vlan_id: 100
+      trunk_ports:
+        - {interface: tor1-swp1}
+        - {interface: tor1-swp2}
+        - {interface: vsw-esxi-01-dvs0-uplink0}
+        - {interface: vsw-esxi-02-dvs0-uplink0}
+      access_ports:
+        - {interface: port-vm-a-eth0}
+
+layer3:
+  interfaces:
+    - { id: vm-a-eth0-l3, node: vm-a, name: eth0, attaches_to: {interface: vm-a-eth0}, ip: 10.100.0.21/24 }

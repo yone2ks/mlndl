@@ -1,0 +1,68 @@
+ndl_version: "1.0"
+
+# ADR-0030 Pass B b3: 1 台のホストで、VM-A は vSwitch 経由、VM-B は SR-IOV の VF 経由で、同じ VLAN の同じ ToR へ
+#
+# 書き方 (ADR-0030 D4):
+#   - vmnic0 は vSwitch のアップリンク (普通の経路)
+#   - vmnic1 は SR-IOV の PF。VF をホストの L1 IF にして PF の上に載せる (attaches_to: {interface: vmnic1})
+#   - VM-B の vNIC は vSwitch を通らず、VF と直接 L1 リンクで結ぶ
+#   - D6 (3) の例外: 同じ機器の IF が複数載るのは許す (SR-IOV の VF 2 つが同じ PF に載る)
+
+meta:
+  name: sriov-and-vswitch
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - { id: tor1, name: ToR-1, role: leaf, implementation: physical }
+    - { id: esxi-01, name: ESXi-01, role: hypervisor, implementation: physical }
+    - { id: vsw-esxi01-prod, name: vSwitch-Prod, role: vswitch, attaches_to: esxi-01 }
+    - { id: vm-a, name: VM-A, role: server, implementation: vm, attaches_to: esxi-01 }
+    - { id: vm-b, name: VM-B, role: server, implementation: vm, attaches_to: esxi-01 }
+
+  interfaces:
+    - { id: tor1-swp1, node: tor1, name: swp1 }
+    - { id: tor1-swp2, node: tor1, name: swp2 }
+    # ホストの物理 NIC
+    - { id: esxi-01-vmnic0, node: esxi-01, name: vmnic0 }                       # vSwitch のアップリンク用
+    - { id: esxi-01-vmnic1, node: esxi-01, name: vmnic1 }                       # SR-IOV の PF
+    # SR-IOV の VF (ホストの L1 IF、PF の上に載る。D4 の書き方)
+    - { id: esxi-01-vmnic1-vf0, node: esxi-01, name: vmnic1_vf0, attaches_to: {interface: esxi-01-vmnic1} }
+    - { id: esxi-01-vmnic1-vf1, node: esxi-01, name: vmnic1_vf1, attaches_to: {interface: esxi-01-vmnic1} }
+    # vSwitch のアップリンクとポート
+    - { id: vsw-esxi01-prod-up0, node: vsw-esxi01-prod, name: uplink0, attaches_to: {interface: esxi-01-vmnic0} }
+    - { id: vsw-esxi01-prod-vm-a, node: vsw-esxi01-prod, name: vm-a.eth0 }
+    # VM の vNIC
+    - { id: vm-a-eth0, node: vm-a, name: eth0 }
+    - { id: vm-b-eth0, node: vm-b, name: eth0 }                                 # VF に直結
+    - { id: vm-b-eth1, node: vm-b, name: eth1 }                                 # VF に直結
+
+  links:
+    # 物理ケーブル
+    - { id: link-tor1-esxi01-p1, endpoints: [tor1-swp1, esxi-01-vmnic0], link_speed: 25G, link_role: access }
+    - { id: link-tor1-esxi01-p2, endpoints: [tor1-swp2, esxi-01-vmnic1], link_speed: 25G, link_role: access }
+    # vSwitch 経由の VM-A
+    - { id: link-vm-a, endpoints: [vm-a-eth0, vsw-esxi01-prod-vm-a] }
+    # SR-IOV: VM-B の vNIC は VF と直接つながる (vSwitch を通らない)
+    - { id: link-vm-b-vf0, endpoints: [vm-b-eth0, esxi-01-vmnic1-vf0] }
+    - { id: link-vm-b-vf1, endpoints: [vm-b-eth1, esxi-01-vmnic1-vf1] }
+
+layer2:
+  vlans:
+    - id: vlan-100
+      vlan_id: 100
+      # vSwitch 側のアップリンクと ToR 側のポートが trunk。SR-IOV の PF も trunk として書く
+      trunk_ports:
+        - {interface: tor1-swp1}
+        - {interface: tor1-swp2}
+        - {interface: vsw-esxi01-prod-up0}
+      access_ports:
+        - {interface: vsw-esxi01-prod-vm-a}
+        - {interface: esxi-01-vmnic1-vf0}
+        - {interface: esxi-01-vmnic1-vf1}
+
+layer3:
+  interfaces:
+    - { id: vm-a-eth0-l3, node: vm-a, name: eth0, attaches_to: {interface: vm-a-eth0}, ip: 10.100.0.21/24 }
+    - { id: vm-b-eth0-l3, node: vm-b, name: eth0, attaches_to: {interface: vm-b-eth0}, ip: 10.100.0.22/24 }
+    - { id: vm-b-eth1-l3, node: vm-b, name: eth1, attaches_to: {interface: vm-b-eth1}, ip: 10.100.0.23/24 }

@@ -6,6 +6,7 @@
 - **Pass**: C2 (ラウンド1.5 再設計後の最終版)
 - **Supersedes**: drafts/0003v2-role-vocabulary.md (Pass A2 ドラフト)
 - **Supersedes (original)**: drafts/0003-layer1-role-vocabulary.md (ラウンド1 Pass A ドラフト)
+- **Amended by**: [ADR-0030](0030-vswitch-as-node.md) (2026-12-06) — 推奨語彙に `vswitch` を足して 10 語にし、推奨しない語彙から `vswitch` を外した (`dvswitch` は残す)。下の D6 の表の `vswitch` の行は履歴として残す
 
 ## Context
 

@@ -1,0 +1,45 @@
+ndl_version: "1.0"
+
+# ADR-0030 Pass B b5: D6 (1) の誤り — 1 つの L1 IF が L1 リンク 2 本の端になる
+#
+# 誤りの箇所: esxi-01-vmnic0 が link-tor1-esxi01 (物理) と link-vmnic0-up0 (仮想) の両方の端になっている。
+#             正しくは、アップリンクは attaches_to: {interface: vmnic0} で載せ、仮想の線は書かない (a4 → a1 の訂正)
+#
+# 今の mlndl は D6 (1) を実装していないので --strict でも通る (黙って通ってしまう。ADR-0030 で止めたい誤り)
+
+meta:
+  name: d6-1-two-links-on-one-interface
+
+layer1:
+  nodes:
+    - { id: tor1, role: leaf, implementation: physical }
+    - { id: esxi-01, role: hypervisor, implementation: physical }
+    - { id: vsw-esxi01-prod, role: vswitch, attaches_to: esxi-01 }
+    - { id: vm-a, role: server, implementation: vm, attaches_to: esxi-01 }
+
+  interfaces:
+    - { id: tor1-swp1, node: tor1, name: swp1 }
+    - { id: esxi-01-vmnic0, node: esxi-01, name: vmnic0 }
+    # 誤りの書き方: attaches_to を書かず、vmnic0 とは L1 リンクで結ぶ
+    - { id: vsw-esxi01-prod-up0, node: vsw-esxi01-prod, name: uplink0 }
+    - { id: vsw-esxi01-prod-vm-a, node: vsw-esxi01-prod, name: vm-a.eth0 }
+    - { id: vm-a-eth0, node: vm-a, name: eth0 }
+
+  links:
+    - { id: link-tor1-esxi01, endpoints: [tor1-swp1, esxi-01-vmnic0] }           # vmnic0 の 1 本目 (物理)
+    - { id: link-vmnic0-up0, endpoints: [esxi-01-vmnic0, vsw-esxi01-prod-up0] }  # vmnic0 の 2 本目 (仮想)  ← D6 (1) の誤り
+    - { id: link-vm-a, endpoints: [vm-a-eth0, vsw-esxi01-prod-vm-a] }
+
+layer2:
+  vlans:
+    - id: vlan-100
+      vlan_id: 100
+      trunk_ports:
+        - {interface: tor1-swp1}
+        - {interface: vsw-esxi01-prod-up0}
+      access_ports:
+        - {interface: vsw-esxi01-prod-vm-a}
+
+layer3:
+  interfaces:
+    - { id: vm-a-eth0-l3, node: vm-a, name: eth0, attaches_to: {interface: vm-a-eth0}, ip: 10.100.0.21/24 }

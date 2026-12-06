@@ -150,6 +150,24 @@ def _export_nodes(topology: MLNDLTopology, elements: dict) -> None:
         if lag.description: entry["description"] = lag.description
         node_lags[lag.node].append(entry)
 
+    # attaches_to: {interface:} を持つ L1 IF (vSwitch のアップリンク・SR-IOV の VF・macvtap) をその機器に埋め込む。
+    # 載る先は YAML と同じキーで出し、解決した name と機器を添える (ADR-0030 D9)
+    node_attached_ifs: dict[str, list[dict]] = defaultdict(list)
+    l1if_by_id = {i.id: i for i in topology.layer1.interfaces}
+    for iface in topology.layer1.interfaces:
+        at = iface.attaches_to
+        target = getattr(at, "interface", None) if at is not None and not isinstance(at, str) else None
+        if target is None:
+            continue
+        entry = {"id": iface.id}
+        if iface.name: entry["name"] = iface.name
+        ref: dict = {"interface": target}
+        if target in l1if_by_id:
+            ref["interface_name"] = l1if_by_id[target].name or target
+            ref["node"] = l1if_by_id[target].node
+        entry["attaches_to"] = ref
+        node_attached_ifs[iface.node].append(entry)
+
     # サブ IF は親 (L1 IF / LAG) のノードに埋め込む (ADR-0012)
     parent_nodes = _interface_nodes(topology)
     subifs = {si.id: si for si in topology.layer2.subinterfaces} if topology.layer2 else {}
@@ -239,6 +257,7 @@ def _export_nodes(topology: MLNDLTopology, elements: dict) -> None:
 
         # L3 データを埋め込む（overlay 有効時に参照）
         if node_lags[node.id]:        data["lags"]           = node_lags[node.id]
+        if node_attached_ifs[node.id]: data["attached_interfaces"] = node_attached_ifs[node.id]
         if node_tunnels[node.id]:     data["tunnels"]        = node_tunnels[node.id]
         if node_subifs[node.id]:      data["subinterfaces"]  = node_subifs[node.id]
         if node_vteps[node.id]:       data["vteps"]          = node_vteps[node.id]

@@ -57,6 +57,7 @@
 | `stage` | デプロイ段階 | `canary` / `ga` |
 | `owner` | 責任チーム | `net-infra` |
 | `cost-center` | コストセンター | `eng-platform` |
+| `cluster` | ハイパーバイザのクラスタ (VM が vMotion / HA で移れる範囲)。ホストに書き、VM には書かない (VM のクラスタは `attaches_to` のホストから分かる) | `prod` |
 
 ---
 

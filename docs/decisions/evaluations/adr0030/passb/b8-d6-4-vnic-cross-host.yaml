@@ -1,0 +1,54 @@
+ndl_version: "1.0"
+
+# ADR-0030 Pass B b8: D6 (4) の誤り — VM の vNIC が別のホストの vSwitch のポートと L1 リンクで結ばれる
+#
+# 誤りの箇所: vm-a は attaches_to: esxi-01 (esxi-01 の上) なのに、link-vm-a の相手が
+#             vsw-esxi02-prod-vm-a (attaches_to: esxi-02) の vSwitch のポート。
+#             D6 (4) は「L1 リンクの片端の機器が attaches_to でホスト H に載るなら、もう片端も H か H に載る機器」を要求
+#
+# 今の mlndl は D6 (4) を実装していないので --strict でも通る (黙って通ってしまう)
+
+meta:
+  name: d6-4-vnic-cross-host
+
+layer1:
+  nodes:
+    - { id: tor1, role: leaf, implementation: physical }
+    - { id: esxi-01, role: hypervisor, implementation: physical }
+    - { id: esxi-02, role: hypervisor, implementation: physical }
+    - { id: vsw-esxi01-prod, role: vswitch, attaches_to: esxi-01 }
+    - { id: vsw-esxi02-prod, role: vswitch, attaches_to: esxi-02 }
+    - { id: vm-a, role: server, implementation: vm, attaches_to: esxi-01 }   # esxi-01 の上
+
+  interfaces:
+    - { id: tor1-swp1, node: tor1, name: swp1 }
+    - { id: tor1-swp2, node: tor1, name: swp2 }
+    - { id: esxi-01-vmnic0, node: esxi-01, name: vmnic0 }
+    - { id: esxi-02-vmnic0, node: esxi-02, name: vmnic0 }
+    - { id: vsw-esxi01-prod-up0, node: vsw-esxi01-prod, name: uplink0, attaches_to: {interface: esxi-01-vmnic0} }
+    - { id: vsw-esxi02-prod-up0, node: vsw-esxi02-prod, name: uplink0, attaches_to: {interface: esxi-02-vmnic0} }
+    # esxi-02 の vSwitch 側のポート (正しくは esxi-01 側に書くはず)
+    - { id: vsw-esxi02-prod-vm-a, node: vsw-esxi02-prod, name: vm-a.eth0 }
+    - { id: vm-a-eth0, node: vm-a, name: eth0 }
+
+  links:
+    - { id: link-tor1-esxi01, endpoints: [tor1-swp1, esxi-01-vmnic0] }
+    - { id: link-tor1-esxi02, endpoints: [tor1-swp2, esxi-02-vmnic0] }
+    # 誤りの書き方: vm-a (esxi-01 の上) の vNIC が、esxi-02 の vSwitch のポートと結ばれている
+    - { id: link-vm-a, endpoints: [vm-a-eth0, vsw-esxi02-prod-vm-a] }       # ← D6 (4) の誤り
+
+layer2:
+  vlans:
+    - id: vlan-100
+      vlan_id: 100
+      trunk_ports:
+        - {interface: tor1-swp1}
+        - {interface: tor1-swp2}
+        - {interface: vsw-esxi01-prod-up0}
+        - {interface: vsw-esxi02-prod-up0}
+      access_ports:
+        - {interface: vsw-esxi02-prod-vm-a}
+
+layer3:
+  interfaces:
+    - { id: vm-a-eth0-l3, node: vm-a, name: eth0, attaches_to: {interface: vm-a-eth0}, ip: 10.100.0.21/24 }

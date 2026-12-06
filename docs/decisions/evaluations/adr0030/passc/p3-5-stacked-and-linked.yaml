@@ -1,0 +1,58 @@
+ndl_version: "1.0"
+
+# ADR-0030 Pass C p3-5: 検査 (5) の誤り
+#
+# 何を確かめるか:
+#   - 別の機器の L1 IF の上に載る L1 IF (attaches_to: {interface:} あり) が、
+#     さらに L1 リンクの端にもなっているときに error を出す
+#   - 「上に載る」と「線で結ぶ」のどちらか一方で書く。両方は書かない
+#
+# 誤りの箇所:
+#   VM の vNIC vm-a-eth0 を attaches_to: {interface: esxi-01-vmnic1} で vmnic1 に載せ (★1)、
+#   そのうえで vSwitch のポートとも線で結んでいる (★2)。vNIC がどこから出るかが 2 通りに読める。
+#   vmnic1 にはほかに何も載っておらず、vNIC の線も 1 本なので、検査 (1)〜(4) には当たらない。
+#   直し方は、vSwitch 経由なら attaches_to を消す、macvtap なら ADR-0030 D4 の形 (ホストの IF を vmnic1 に載せ、vNIC と線で結ぶ) にする
+#
+# (統合のときに書き直した。最初の版は「アップリンクと vmnic を線でも結ぶ」で、検査 (1) にも当たっていた)
+#
+# 期待する結果:
+#   - 今の mlndl は検査 (5) を実装していないので --strict でも通る
+#   - ADR-0030 を実装すると、検査 (5) だけの error になる
+
+meta:
+  name: p3-5-stacked-and-linked
+
+layer1:
+  nodes:
+    - { id: tor1, role: leaf, implementation: physical }
+    - { id: esxi-01, role: hypervisor, implementation: physical }
+    - { id: vsw-esxi-01-dvs0, role: vswitch, attaches_to: esxi-01 }
+    - { id: vm-a, role: server, implementation: vm, attaches_to: esxi-01 }
+
+  interfaces:
+    - { id: tor1-swp1, node: tor1, name: swp1 }
+    - { id: esxi-01-vmnic0, node: esxi-01, name: vmnic0 }
+    - { id: esxi-01-vmnic1, node: esxi-01, name: vmnic1 }
+    - { id: vsw-esxi-01-dvs0-uplink0, node: vsw-esxi-01-dvs0, name: uplink0,
+         attaches_to: {interface: esxi-01-vmnic0} }
+    - { id: vsw-esxi-01-dvs0-vm-a, node: vsw-esxi-01-dvs0, name: vm-a.eth0 }
+    - { id: vm-a-eth0, node: vm-a, name: eth0,
+         attaches_to: {interface: esxi-01-vmnic1} }                       # ★1 vmnic1 に載っている
+
+  links:
+    - { id: link-tor1-esxi-01, endpoints: [tor1-swp1, esxi-01-vmnic0], link_speed: 10G }
+    - { id: link-vm-a, endpoints: [vm-a-eth0, vsw-esxi-01-dvs0-vm-a] }   # ★2 線の端にもなっている (検査 (5) 違反)
+
+layer2:
+  vlans:
+    - id: vlan-100
+      vlan_id: 100
+      trunk_ports:
+        - {interface: tor1-swp1}
+        - {interface: vsw-esxi-01-dvs0-uplink0}
+      access_ports:
+        - {interface: vsw-esxi-01-dvs0-vm-a}
+
+layer3:
+  interfaces:
+    - { id: vm-a-eth0-l3, node: vm-a, name: eth0, attaches_to: {interface: vm-a-eth0}, ip: 10.100.0.21/24 }
