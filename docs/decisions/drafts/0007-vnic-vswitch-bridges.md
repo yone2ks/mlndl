@@ -1,8 +1,9 @@
 # ADR-0007（ドラフト）: vNIC と仮想スイッチ（vSwitch/dvSwitch）の表現
 
-- **Status**: Draft（議論メモ — 確定前）
+- **Status**: Superseded by [ADR-0030](../0030-vswitch-as-node.md)（2026-12-06）
 - **Date**: 2026-06-17
 - **Pass**: C（5エージェント並列レビュー複数ラウンドの統合メモ）
+- **置き換え**: [ADR-0030](../0030-vswitch-as-node.md) (2026-12-06。「L1 は物理」の制約を外し、vSwitch を L1 の機器として書く)
 
 > このファイルは確定 ADR ではなく、議論の散逸を防ぐための**整理メモ**である。
 > 確定事項・未確定論点・却下案・将来への申し送りを記録する。実装（pydantic/validator/exporter）は未着手。

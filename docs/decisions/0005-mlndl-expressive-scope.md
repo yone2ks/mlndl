@@ -10,6 +10,7 @@
   SVI 規範の改訂、スコープ表の実装同期。[ADR-0014](0014-vteps.md) (2026-10-20) — D4 補則に問い 4 (方式中立) を追加。
   [ADR-0010](0010-control-plane-separation.md) (2026-11-01) — 制御プレーンを `control_plane` に分離 (D1・D3-1 の制御プレーンの行、P6、BGP unnumbered の規則)。
   2026-11-07 — D5 の Phase の札をやめ、先送りした項目を [deferred.md](deferred.md) にまとめた。
+  [ADR-0030](0030-vswitch-as-node.md) (2026-12-06) — D1 (a) の「物理構成図」の定義を「箱と線。物理か仮想かは問わない」に直した (語は残す)。
   改訂箇所には注記を入れ、元の記述は履歴として残す。一覧は末尾の「実装同期メモ」を参照
 
 ## Context
@@ -56,7 +57,7 @@ mlndl の表現対象を、ユーザー発話に基づき以下の **三側面 (
 
 | 記号 | 側面 | 内容 | RFC 8345 対応 |
 |------|------|------|--------------|
-| (a) | **物理構成図** | ノード (箱) と物理ケーブル (線) で構成される下位レイヤー | physical-network-topology, supporting-node/link の被支持側 |
+| (a) | **物理構成図** | ノード (箱) とポートを結ぶ線で構成される下位レイヤー。箱と線が物理か仮想かは問わない (ハイパーバイザ・VM・vSwitch・コンテナの veth も同じ形で書く。ADR-0030 で改訂。元は「ノード (箱) と物理ケーブル (線)」) | physical-network-topology, supporting-node/link の被支持側 |
 | (b) | **論理構成図** | VLAN / VRF / VxLAN / 隣接関係など、上位プロトコルの存在と形 | l3-unicast-topology, l2-network-topology |
 | (c) | **物理-論理連携** | (a) と (b) を結ぶ supporting 関係。`attaches_to` 単一フィールドで表現 | supporting-* (node / termination-point / link) |
 

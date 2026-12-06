@@ -1,6 +1,9 @@
 """導出する関係 — 構文を足さず、既存の参照 (id) をたどって求める
 
   ethernet_segments(topology) Ethernet Segment の脚・機器・脚の L1 IF (ADR-0023)
+  l1_node_hosts(topology)     L1 ノードが載るホスト (attaches_to の 1 段先。ADR-0030)
+  l1_interface_supports(topology) L1 IF が載る L1 IF (attaches_to: {interface:} の 1 段。ADR-0030 D5)
+  vm_egress_paths(topology)   VM の vNIC・ホストの vmk がホストの外へ出る経路 (ADR-0030 D5)
   vlan_endpoints(topology)    VLAN の端点 (ADR-0013 D7)
   vlan_svi_networks(topology) VLAN の SVI のサブネット
   vlan_port_nodes(topology)   VLAN のポートを持つ機器 (ADR-0026 D4)
@@ -109,6 +112,106 @@ def port_legs(port, topology: MLNDLTopology, segments: dict[str, SegmentInfo] | 
     if port.lag is not None:
         return list(lags[port.lag].members) if port.lag in lags else []
     return [port.interface]
+
+
+def l1_node_hosts(topology: MLNDLTopology) -> dict[str, str]:
+    """L1 ノードの id → そのノードが載るホスト (attaches_to の 1 段先のノード。ADR-0030)
+
+    attaches_to が文字列か {node:} で、参照先が定義済みのノードだけを入れる。連鎖はたどらない
+    """
+    if not topology.layer1:
+        return {}
+    node_ids = {n.id for n in topology.layer1.nodes}
+    out: dict[str, str] = {}
+    for node in topology.layer1.nodes:
+        at = node.attaches_to
+        host = at if isinstance(at, str) else (at.node if at is not None else None)
+        if host is not None and host in node_ids:
+            out[node.id] = host
+    return out
+
+
+def l1_interface_supports(topology: MLNDLTopology) -> dict[str, str]:
+    """L1 IF の id → attaches_to: {interface:} の先の L1 IF の id (1 段だけ。ADR-0030 D5)
+
+    vSwitch のアップリンク → vmnic、SR-IOV の VF / macvtap → PF / 親の vmnic。
+    参照先が定義済みの L1 IF でないものは入れない (参照の検査は validator が行う)。LAG のメンバーは含めない
+    """
+    if not topology.layer1:
+        return {}
+    iface_ids = {i.id for i in topology.layer1.interfaces}
+    out: dict[str, str] = {}
+    for iface in topology.layer1.interfaces:
+        at = iface.attaches_to
+        target = getattr(at, "interface", None) if at is not None and not isinstance(at, str) else None
+        if target is not None and target in iface_ids:
+            out[iface.id] = target
+    return out
+
+
+@dataclass
+class EgressPath:
+    """L1 IF (VM の vNIC・ホストの vmk など) がホストの外へ出る経路の 1 本 (ADR-0030 D5)
+
+    - source: 出発の L1 IF (線の端)
+    - peer: 線の相手の L1 IF (vSwitch のポート、または VF / macvtap の IF)
+    - via: 線の相手の機器 (vSwitch)。線の相手の IF 自身が出口 (VF / macvtap) なら None
+    - uplink: 外に出る L1 IF (vSwitch のアップリンク、または VF / macvtap の IF 自身)
+    - uplink_lag: uplink をメンバーに持つ LAG。なければ None
+    - vmnic: uplink の attaches_to の先 (ホストの NIC)
+    - external_link / external_peer: vmnic が端の L1 リンクとその対向の L1 IF。線がなければ None
+    """
+
+    source: str
+    peer: str
+    via: str | None
+    uplink: str
+    uplink_lag: str | None
+    vmnic: str
+    external_link: str | None
+    external_peer: str | None
+
+
+def vm_egress_paths(topology: MLNDLTopology) -> dict[str, list[EgressPath]]:
+    """L1 IF の id → そこから線の相手を通ってホストの外へ出る経路 (ADR-0030 D5)
+
+    role は読まない。線の相手の IF 自身が別の L1 IF に載っていれば (VF / macvtap) それが出口。
+    載っていなければ、相手の機器の IF のうち別の機器の IF に載るもの (vSwitch のアップリンク) が出口で、
+    LAG のメンバーならメンバーごとに 1 本ずつ返す。VLAN では絞らない (使う側で VLAN のポートと交差させる)。
+    出口が 1 つもない L1 IF (物理スイッチのポート、vSwitch のポートの側から見た線など) は入れない
+    """
+    if not topology.layer1:
+        return {}
+    l1 = topology.layer1
+    iface_node = {i.id: i.node for i in l1.interfaces}
+    supports = l1_interface_supports(topology)
+    peer, link_of = _l1_peers(topology)
+    member_lag = {m: g.id for g in l1.lags for m in g.members}
+    uplinks_of: dict[str, list[str]] = defaultdict(list)    # 機器 → 別の機器の IF に載る、その機器の IF
+    for iface in l1.interfaces:
+        t = supports.get(iface.id)
+        if t is not None and iface_node[t] != iface.node:
+            uplinks_of[iface.node].append(iface.id)
+
+    def path(source: str, peer_if: str, via: str | None, uplink: str) -> EgressPath:
+        vmnic = supports[uplink]
+        ext = peer.get(vmnic)
+        return EgressPath(source, peer_if, via, uplink, member_lag.get(uplink), vmnic,
+                          link_of.get(frozenset((vmnic, ext))) if ext else None, ext)
+
+    out: dict[str, list[EgressPath]] = {}
+    for link in l1.links:
+        for x, y in (link.endpoints, tuple(reversed(link.endpoints))):
+            if x not in iface_node or y not in iface_node or x in supports:
+                continue
+            if y in supports:
+                paths = [path(x, y, None, y)]
+            else:
+                via = iface_node[y]
+                paths = [path(x, y, via, u) for u in uplinks_of.get(via, [])]
+            if paths:
+                out[x] = paths
+    return out
 
 
 def vlan_endpoints(topology: MLNDLTopology) -> list[VlanEndpoint]:

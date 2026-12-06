@@ -43,6 +43,7 @@
 | `vlans` | ○ | このノードにポートがある VLAN の id (Ethernet Segment は脚のすべてのノード。ADR-0013 D5・ADR-0023 D8)。L2VNI の `vlans` とは意味が違う |
 | `vteps` | ○ | このノードが終端する VTEP: `{id, source, address?, address_v6?, overlay_domain?, shared_with?}`。`source` は L3 IF の name、`shared_with` は共有相手のノード (ADR-0014)。`overlay_domain` は VTEP に書いたときだけ (ADR-0029) |
 | `lags` | ○ | このノードの LAG: `{id, name?, members, lacp?, min_links?, ethernet_segment?, description?}`。`members` はメンバーの L1 IF の name (リンクの `source_if` / `target_if` と同じ)。`lacp` (`{mode}`。`active` / `passive` / `static`) と `min_links` は書かれたときだけ (ADR-0028 D4)。`ethernet_segment` はこの LAG が脚の ES (ADR-0023) |
+| `attached_interfaces` | ○ | このノードの L1 IF のうち `attaches_to: {interface:}` を持つもの (vSwitch のアップリンク・SR-IOV の VF・macvtap。ADR-0030 D9): `{id, name?, attaches_to: {interface, interface_name?, node?}}`。`interface` は YAML と同じ載る先の id、`interface_name` と `node` は解決した name と機器 (参照先が未定義なら省略)。辺は出さない |
 | `subinterfaces` |  | このノードのサブ IF: `{id, parent, vlan_id, name?}` (ADR-0012) |
 | `tunnels` | ○ | このノードのトンネル IF (ADR-0011 D6): `id` / `type` / `source` / `destination_interface` / `destination_ip` / `ip` / `vrf` |
 | `local_as` | ○ | BGP の AS 番号 (default VRF のインスタンスのもの。なければ最初に出てくるインスタンス) |
@@ -122,7 +123,7 @@ YAML に `description` があれば、人が読む補足としてそのまま出
 
 | `type` | 規範 | 内容 |
 |---|---|---|
-| `link` | ○ | L1 リンク。`source` / `target` は L1 ノード、`source_if` / `target_if` は L1 IF の name。`link_speed` / `link_role` / `source_lag` / `target_lag` (その端の L1 IF がメンバーの LAG。LAG は機器 1 台なので、両端が別々の LAG のメンバーになりうる) / `lag_id` (どちらかの端の LAG。両端にあれば source 側) / `ethernet_segment` (端の L1 IF が脚の Ethernet Segment)。`lag_type` は ADR-0023 でなくした |
+| `link` | ○ | L1 リンク。`source` / `target` は L1 ノード、`source_if` / `target_if` は L1 IF の name。`link_speed` / `link_role` / `source_lag` / `target_lag` (その端の L1 IF がメンバーの LAG。LAG は機器 1 台なので、両端が別々の LAG のメンバーになりうる) / `lag_id` (どちらかの端の LAG。両端にあれば source 側) / `ethernet_segment` (端の L1 IF が脚の Ethernet Segment)。`lag_type` は ADR-0023 でなくした。仮想の線 (ホストの中の線。ADR-0030) には `link_speed` を書かないのが推奨なので、出ないのがふつう |
 | `lag_bundle` | ○ | LAG のメンバーリンクを束ねたもの。`lag_id`、`member_count`、脚なら `ethernet_segment` |
 | `attaches_to` | ○ | L1 ノードの `attaches_to` (ノードがどこで動くか。ADR-0001)。`source` / `target` だけ |
 | `vlan_member` | ○ | VLAN → ポートのあるノード。`vlan_id`、`tagged_on` / `untagged_on` はポートの name か LAG の id (Ethernet Segment のポートは、そのノードの脚の LAG の id か L1 IF の name に開く)。`endpoints` は下の「VLAN の端点」 |

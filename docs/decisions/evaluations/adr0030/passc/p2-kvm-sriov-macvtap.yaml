@@ -1,0 +1,103 @@
+ndl_version: "1.0"
+
+# ADR-0030 Pass C p2: KVM 1 台で、Linux bridge・SR-IOV の VF・macvtap の 3 通りで VM を外に出す
+#
+# 何を確かめるか:
+#   - Linux bridge を vSwitch と同じ形で書く (role: vswitch、attaches_to: <ホスト>)
+#   - アップリンクなしの内部用 bridge も同じ形。アップリンクを書かなければ L2 的に閉じている
+#   - SR-IOV の VF と macvtap は、ホストの L1 IF を PF / 親 vmnic の上に {interface:} で載せ、
+#     VM の vNIC と L1 リンクで結ぶ (vSwitch を経由しない)
+#   - ホストの管理 IP は L3 IF で、ホストの mgmt0 L1 IF に {interface:} で載せる
+#
+# 期待する結果:
+#   - 今の mlndl の validator で valid、warning も出ない
+#   - ADR-0030 の新しい検査 (1)〜(5) にも適合する (SR-IOV は D6 (3) の例外: 同じ機器の VF 複数は許す)
+
+meta:
+  name: kvm-sriov-macvtap
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - { id: tor1, name: ToR-1, role: leaf, implementation: physical }
+    - { id: kvm-01, name: KVM-01, role: hypervisor, implementation: physical }
+    # Linux bridge 2 つを vSwitch として書く
+    - { id: vsw-kvm-01-br-ext, name: br-ext, role: vswitch, attaches_to: kvm-01 }
+    - { id: vsw-kvm-01-br-internal, name: br-internal, role: vswitch, attaches_to: kvm-01 }
+    # VM 3 台
+    - { id: vm-a, name: VM-A, role: server, implementation: vm, attaches_to: kvm-01 }   # bridge 経由
+    - { id: vm-b, name: VM-B, role: server, implementation: vm, attaches_to: kvm-01 }   # SR-IOV の VF 経由
+    - { id: vm-c, name: VM-C, role: server, implementation: vm, attaches_to: kvm-01 }   # macvtap 経由
+
+  interfaces:
+    - { id: tor1-swp1, node: tor1, name: swp1 }
+
+    # ── ホストの物理 NIC ──
+    - { id: kvm-01-enp1s0, node: kvm-01, name: enp1s0 }     # bridge のアップリンク
+    - { id: kvm-01-enp2s0, node: kvm-01, name: enp2s0 }     # SR-IOV の PF + macvtap の親
+
+    # ── ホストの L1 IF (bridge の上に載せない。bridge のポートと仮想の線で結ぶ) ──
+    - { id: kvm-01-mgmt0, node: kvm-01, name: mgmt0 }
+
+    # ── SR-IOV の VF と macvtap (ホストの L1 IF。親 vmnic の上に載る。ADR-0030 前提) ──
+    - { id: kvm-01-enp2s0-vf0, node: kvm-01, name: enp2s0v0, attaches_to: {interface: kvm-01-enp2s0} }
+    - { id: kvm-01-enp2s0-mv0, node: kvm-01, name: macvtap0, attaches_to: {interface: kvm-01-enp2s0} }
+
+    # ── br-ext のアップリンクとポート ──
+    - { id: vsw-kvm-01-br-ext-up0, node: vsw-kvm-01-br-ext, name: uplink0,
+         attaches_to: {interface: kvm-01-enp1s0} }
+    - { id: vsw-kvm-01-br-ext-mgmt, node: vsw-kvm-01-br-ext, name: mgmt }
+    - { id: vsw-kvm-01-br-ext-vm-a, node: vsw-kvm-01-br-ext, name: vm-a.eth0 }
+
+    # ── br-internal のポート (アップリンクなし) ──
+    - { id: vsw-kvm-01-br-internal-vm-b, node: vsw-kvm-01-br-internal, name: vm-b.eth1 }
+    - { id: vsw-kvm-01-br-internal-vm-c, node: vsw-kvm-01-br-internal, name: vm-c.eth1 }
+
+    # ── VM の vNIC ──
+    - { id: vm-a-eth0, node: vm-a, name: eth0 }
+    - { id: vm-b-eth0, node: vm-b, name: eth0 }   # VF に直結 (SR-IOV)
+    - { id: vm-b-eth1, node: vm-b, name: eth1 }   # br-internal に接続
+    - { id: vm-c-eth0, node: vm-c, name: eth0 }   # macvtap に直結
+    - { id: vm-c-eth1, node: vm-c, name: eth1 }   # br-internal に接続
+
+  links:
+    # ── 物理ケーブル ──
+    - { id: link-tor1-kvm-01, endpoints: [tor1-swp1, kvm-01-enp1s0], link_speed: 10G, link_role: access }
+    # ── 仮想の線 (link_speed を書かない) ──
+    - { id: link-kvm-01-mgmt0, endpoints: [kvm-01-mgmt0, vsw-kvm-01-br-ext-mgmt] }
+    - { id: link-vm-a, endpoints: [vm-a-eth0, vsw-kvm-01-br-ext-vm-a] }
+    - { id: link-vm-b-sriov, endpoints: [vm-b-eth0, kvm-01-enp2s0-vf0] }
+    - { id: link-vm-b-internal, endpoints: [vm-b-eth1, vsw-kvm-01-br-internal-vm-b] }
+    - { id: link-vm-c-macvtap, endpoints: [vm-c-eth0, kvm-01-enp2s0-mv0] }
+    - { id: link-vm-c-internal, endpoints: [vm-c-eth1, vsw-kvm-01-br-internal-vm-c] }
+
+layer2:
+  vlans:
+    - id: vlan-10          # 管理 (host mgmt と vm-a)
+      vlan_id: 10
+      trunk_ports:
+        - {interface: tor1-swp1}
+        - {interface: vsw-kvm-01-br-ext-up0}
+      access_ports:
+        - {interface: vsw-kvm-01-br-ext-mgmt}
+        - {interface: vsw-kvm-01-br-ext-vm-a}
+    - id: vlan-100         # 本番 (SR-IOV と macvtap の VM)。PF は trunk として書く
+      vlan_id: 100
+      trunk_ports:
+        - {interface: tor1-swp1}
+        - {interface: kvm-01-enp2s0}
+      access_ports:
+        - {interface: kvm-01-enp2s0-vf0}
+        - {interface: kvm-01-enp2s0-mv0}
+
+layer3:
+  interfaces:
+    # ホストの管理 IP (bridge 経由)
+    - { id: kvm-01-mgmt0-l3, node: kvm-01, name: mgmt0,
+        attaches_to: {interface: kvm-01-mgmt0}, ip: 10.10.0.11/24 }
+    # VM の IP
+    - { id: vm-a-eth0-l3, node: vm-a, name: eth0, attaches_to: {interface: vm-a-eth0}, ip: 10.10.0.21/24 }
+    - { id: vm-b-eth0-l3, node: vm-b, name: eth0, attaches_to: {interface: vm-b-eth0}, ip: 10.100.0.21/24 }
+    - { id: vm-b-eth1-l3, node: vm-b, name: eth1, attaches_to: {interface: vm-b-eth1}, ip: 192.168.0.21/24 }
+    - { id: vm-c-eth0-l3, node: vm-c, name: eth0, attaches_to: {interface: vm-c-eth0}, ip: 10.100.0.22/24 }
+    - { id: vm-c-eth1-l3, node: vm-c, name: eth1, attaches_to: {interface: vm-c-eth1}, ip: 192.168.0.22/24 }
