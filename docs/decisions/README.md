@@ -246,3 +246,18 @@ ADR-0029 は、EVPN Multi-Site のトンネルの範囲を書くために、オ�
 ADR-0030 は、「L1 は物理」という制約を外し、L1 を「箱・ポート・2 点を結ぶ線」の層と読み直す (「物理構成図」の語は残し、定義だけ直す)。そのうえで vSwitch をホストに載る L1 の機器として書く。
 vSwitch のアップリンクは vmnic の上に載る L1 IF (`attaches_to: {interface:}`)、VM の vNIC と vmk は vSwitch のポートと仮想の線で結ぶ。SR-IOV の VF と macvtap はホストの IF を vmnic に載せる。
 スキーマは変えず、検査 5 つ・導出 2 つ・エクスポーターの `attached_interfaces` を足し、推奨語彙に `vswitch` を加える。drafts/0007 を置き換える。Pass C (2026-12-05) で決め、2026-12-06 に実装した。実装のときに D10 (VM の配置はある時点の配置。vMotion を追いかけず、ポートの id にホスト名を入れない規約) を足した。
+
+### NetBox からの連携 (2026-12-09〜)
+
+| ADR | タイトル | Status | Pass |
+|-----|---------|--------|------|
+| [evaluations/netbox-adapter](evaluations/netbox-adapter/README.md) | 検討の体制と計画。Phase 0 の NetBox 4.7 のモデルの棚卸しは [p0-model-map.md](evaluations/netbox-adapter/p0-model-map.md) | — | — |
+| [0031](0031-netbox-adapter-contract.md) | NetBox アダプターの契約 (別リポジトリ・片方向・報告の 5 語・`meta.netbox`・補足 YAML・言語の変更は SVI の紐づけ忘れを info にする 1 件) | **Accepted** | C |
+| [0032](0032-netbox-mapping.md) | NetBox → mlndl の写像 (informative。ADR-0005 D3-1 末尾の IF 種別の表を置き換える) | **Accepted** | C |
+| [evaluations/netbox-adapter/passa](evaluations/netbox-adapter/passa/summary.md) | Pass A のまとめ、6 つのエージェントの報告、試し書き a1〜a3、Pass A の草案 ([draft-0031](evaluations/netbox-adapter/passa/draft-0031.md)・[draft-0032](evaluations/netbox-adapter/passa/draft-0032.md)) | — | — |
+| [evaluations/netbox-adapter/passb](evaluations/netbox-adapter/passb/summary.md) | Pass B のまとめ、6 つのエージェントの報告、試し書き b1〜b7。割れた論点 P1〜P6 は推奨どおりに決定 | — | — |
+| [evaluations/netbox-adapter/passc](evaluations/netbox-adapter/passc/README.md) | Pass C の 6 つの報告 (NetBox 4.7 の事実の確認を含む)、統合のときに直した報告の誤り、試し書き p1〜p4 | — | — |
+
+アダプターは別のリポジトリ (`mlndl-netbox`) で、NetBox → mlndl の片方向。mlndl は NetBox を知らない。
+NetBox にない情報 (SVI と VLAN・サブ IF のタグ・VTEP・ES・anycast gateway・vSwitch) は推定で埋めず、補足の YAML で与える。
+Pass C (2026-12-09) で ADR-0031 (契約・規範) と ADR-0032 (写像・informative) を確定した。言語の変更は SVI の紐づけ忘れを info にする 1 件で、同じ日に実装した。アダプターの実装は `mlndl-netbox` のリポジトリで進める (計画書の実装 1〜3)。

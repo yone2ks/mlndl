@@ -50,6 +50,8 @@
 
 NetBox から mlndl YAML に変換する際のアダプター参照表 (informative)。
 
+> **注意 (NetBox 4.3 以降)**: DeviceRole に `parent` が入り、slug の一意は `(parent, slug)` になった。親の違う同じ slug の DeviceRole がありうる。アダプターは slug をそのまま `role` に写す ([ADR-0032](decisions/0032-netbox-mapping.md) D2)。DeviceRole の階層は写さない。要るなら `labels` で軸を作る
+
 | NetBox DeviceRole slug (慣用例) | 推奨 mlndl role | 備考 |
 |-------------------------------|----------------|------|
 | `spine`, `spine-switch` | `spine` | そのまま利用 |

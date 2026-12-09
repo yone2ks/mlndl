@@ -1,0 +1,45 @@
+{
+  "_comment": [
+    "p3-c — VC に master がなく、master から取る値が要る",
+    "",
+    "シナリオ: VC acc-01 の master が null (何らかの理由で未設定)。",
+    "VC.name = 'acc-01' があるのでノード id は決まるが、",
+    "mlndl のノードに必要な device_type / labels.site を 2 メンバーのどちらから取るか決まらない",
+    "(メンバーが別の platform / site 持ちで一致しない)。",
+    "",
+    "Pass B §2 の 2: '2 段目 (master.name) には届かない。master がないとき master から取る値 (primary_ip",
+    "/ labels.site / device_type) を決める段で止める' のとおり fatal。",
+    "",
+    "想定: fatal。p3-c.yaml は出ない"
+  ],
+
+  "sites": [
+    {"id": 1, "name": "East DC", "slug": "east-dc"},
+    {"id": 2, "name": "West DC", "slug": "west-dc"}
+  ],
+
+  "device_roles": [{"id": 1, "slug": "access"}],
+  "platforms": [
+    {"id": 1, "slug": "cisco-ios"},
+    {"id": 2, "slug": "arista-eos"}
+  ],
+
+  "virtual_chassis": [
+    {"id": 1, "name": "acc-01", "domain": "acc-01", "master": null,
+     "_note": "master が null (本来は PK 1 の予定だったが未設定)"}
+  ],
+
+  "devices": [
+    {"id": 1, "name": "acc-01-sw1", "role": 1, "site": 1, "platform": 1,
+     "virtual_chassis": 1, "vc_position": 0, "vc_priority": 128,
+     "_note": "member 0 だが master に指定されていない"},
+    {"id": 2, "name": "acc-01-sw2", "role": 1, "site": 2, "platform": 2,
+     "virtual_chassis": 1, "vc_position": 1, "vc_priority": 1,
+     "_note": "member 1 (別 Site・別 platform)"}
+  ],
+
+  "interfaces": [
+    {"id": 101, "device": 1, "name": "GigabitEthernet1/0/1", "type": "1000base-t", "speed": 1000000},
+    {"id": 201, "device": 2, "name": "GigabitEthernet2/0/1", "type": "1000base-t", "speed": 1000000}
+  ]
+}

@@ -113,3 +113,20 @@ def test_cli_version_error_has_no_schema_note(tmp_path):
     assert r.returncode == 1
     lines = r.stderr.strip().splitlines()
     assert len(lines) == 1 and lines[0].startswith("ERROR") and "1.1 以上を必要とします" in lines[0]
+
+
+def test_netbox_meta_fixture():
+    """アダプターが書く meta.netbox は meta の未知のキーとして通る (ADR-0031 D6)。
+    VLAN に結んでいない SVI は info だけで、--strict でも落ちない (ADR-0031 D11)"""
+    from mlndl import parse_file, validate_all
+
+    topo = parse_file(ROOT / "tests" / "fixtures" / "valid_netbox_meta.yaml")
+    r = validate_all(topo, strict=True)
+    assert r.errors == [] and r.warnings == []
+    assert [n.path for n in r.notes] == ["layer3.interfaces[1].attaches_to"]
+    meta = topo.model_dump(mode="json")["meta"]
+    assert meta["netbox"]["sites"]["tokyo-dc"] == "Tokyo DC"
+    assert meta["netbox"]["source_refs"]["core1"] == [
+        {"model": "dcim.device", "pk": 101},
+        {"model": "dcim.device", "pk": 102},
+    ]

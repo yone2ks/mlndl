@@ -1,0 +1,190 @@
+{
+  "_comment": [
+    "p1 — 1 サイトの小さな EVPN の DC を NetBox から通しで変換する見本。",
+    "",
+    "トポロジー:",
+    "  - 1 site: West DC (slug: wdc)",
+    "  - 1 spine (wdc-spine-01) + 2 leaves (wdc-leaf-01 / 02)",
+    "  - 1 server (wdc-srv-01) に MLAG bond",
+    "  - 1 circuit から 1 provider (ExampleISP)",
+    "",
+    "入れたテストの要素 (Pass B のまとめ §2 / Pass A §3 の決定どおり):",
+    "  - VLAN Group の衝突: vid 100 が 2 Group (wdc-prod / wdc-dmz) → id にサフィックス",
+    "  - FHRP VRRP (v4 と v6): vlan-200 の SVI 2 つに 1 FHRPGroup を割り当て",
+    "  - anycast gateway: vlan-100-wdc-prod の SVI 2 つで同じ IP + role: anycast",
+    "  - サブ IF: wdc-leaf-01 の Ethernet5.300 に untagged_vlan.vid=300",
+    "  - 回線: wdc-leaf-01 Ethernet4 から CircuitTermination で ExampleISP へ",
+    "",
+    "NetBox のデータは架空 (実在の会社・回線 ID・DC 名を書かない。public-repo-no-personal-info)。",
+    "connected_endpoints は Cable の経路を畳んだ後の形で書く (nrx 相当の取り出し層が出す)"
+  ],
+
+  "sites": [
+    {"id": 1, "name": "West DC", "slug": "wdc"}
+  ],
+
+  "device_roles": [
+    {"id": 1, "slug": "spine"},
+    {"id": 2, "slug": "leaf"},
+    {"id": 3, "slug": "server"}
+  ],
+
+  "platforms": [
+    {"id": 1, "slug": "arista-eos"},
+    {"id": 2, "slug": "linux"}
+  ],
+
+  "providers": [
+    {"id": 1, "name": "ExampleISP", "slug": "example-isp"}
+  ],
+
+  "circuits": [
+    {"id": 1, "cid": "CID-WDC-INET-0001", "provider": 1, "type": "ethernet", "status": "active",
+     "description": "Internet uplink, 1 Gbps CIR"}
+  ],
+
+  "circuit_terminations": [
+    {"id": 1, "circuit": 1, "term_side": "A", "site": 1, "port_speed": 1000000,
+     "xconnect_id": "XC-0001", "pp_info": "Rack A-12 PP-3 / 24"}
+  ],
+
+  "vrfs": [
+    {"id": 1, "name": "tenant-a", "rd": "65001:100",
+     "import_targets": [{"name": "65001:100"}], "export_targets": [{"name": "65001:100"}]}
+  ],
+
+  "vlan_groups": [
+    {"id": 1, "name": "WDC prod", "slug": "wdc-prod",
+     "scope_type": "dcim.site", "scope_id": 1},
+    {"id": 2, "name": "WDC dmz",  "slug": "wdc-dmz",
+     "scope_type": "dcim.site", "scope_id": 1}
+  ],
+
+  "vlans": [
+    {"id": 10, "vid": 100, "name": "app",   "group": 1, "site": 1,
+     "_note": "Group wdc-prod + vid 100 が wdc-dmz と衝突 → id vlan-100-wdc-prod"},
+    {"id": 11, "vid": 100, "name": "guest", "group": 2, "site": 1,
+     "_note": "Group wdc-dmz + 衝突 → id vlan-100-wdc-dmz"},
+    {"id": 20, "vid": 200, "name": "transit", "group": null, "site": 1,
+     "_note": "Group なし + 衝突なし → id vlan-200"},
+    {"id": 30, "vid": 300, "name": "p2p",     "group": null, "site": null,
+     "_note": "Group なし + Site なし + 衝突なし → id vlan-300"}
+  ],
+
+  "devices": [
+    {"id": 1, "name": "wdc-spine-01", "role": 1, "site": 1, "platform": 1},
+    {"id": 2, "name": "wdc-leaf-01",  "role": 2, "site": 1, "platform": 1},
+    {"id": 3, "name": "wdc-leaf-02",  "role": 2, "site": 1, "platform": 1},
+    {"id": 4, "name": "wdc-srv-01",   "role": 3, "site": 1, "platform": 2}
+  ],
+
+  "interfaces": [
+    {"id": 101, "device": 1, "name": "Ethernet1", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 2, "name": "Ethernet1"}]},
+    {"id": 102, "device": 1, "name": "Ethernet2", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 3, "name": "Ethernet1"}]},
+    {"id": 103, "device": 1, "name": "Loopback0", "type": "virtual"},
+
+    {"id": 201, "device": 2, "name": "Ethernet1", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 1, "name": "Ethernet1"}]},
+    {"id": 202, "device": 2, "name": "Ethernet2", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 3, "name": "Ethernet2"}],
+     "_note": "peer-link (MLAG)"},
+    {"id": 203, "device": 2, "name": "Ethernet3", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "lag": 230,
+     "connected_endpoints": [{"device": 4, "name": "eth0"}]},
+    {"id": 204, "device": 2, "name": "Ethernet4", "type": "1000base-t", "speed": 1000000,
+     "connected_endpoints": [{"circuit_termination": 1}],
+     "_note": "回線の端 (Cable が CircuitTermination に行き着く)"},
+    {"id": 205, "device": 2, "name": "Ethernet5", "type": "1000base-t", "speed": 1000000,
+     "_note": "サブ IF の親 (ケーブルなし、subif だけ)"},
+    {"id": 210, "device": 2, "name": "Loopback0", "type": "virtual"},
+
+    {"id": 230, "device": 2, "name": "Bond1", "type": "lag",
+     "mode": "access", "untagged_vlan": 10},
+
+    {"id": 220, "device": 2, "name": "Vlan100", "type": "virtual",
+     "_note": "SVI。NetBox のコアでは VLAN との公式関係なし (p1-supplement.yaml で結び付ける)"},
+    {"id": 221, "device": 2, "name": "Vlan200", "type": "virtual"},
+
+    {"id": 240, "device": 2, "name": "Ethernet5.300", "type": "virtual", "parent": 205,
+     "mode": "access", "untagged_vlan": 30,
+     "_note": "サブ IF。untagged_vlan.vid=300 をタグ番号として取る"},
+
+    {"id": 301, "device": 3, "name": "Ethernet1", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 1, "name": "Ethernet2"}]},
+    {"id": 302, "device": 3, "name": "Ethernet2", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 2, "name": "Ethernet2"}]},
+    {"id": 303, "device": 3, "name": "Ethernet3", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "lag": 330,
+     "connected_endpoints": [{"device": 4, "name": "eth1"}]},
+    {"id": 310, "device": 3, "name": "Loopback0", "type": "virtual"},
+
+    {"id": 330, "device": 3, "name": "Bond1", "type": "lag",
+     "mode": "access", "untagged_vlan": 10},
+
+    {"id": 320, "device": 3, "name": "Vlan100", "type": "virtual"},
+    {"id": 321, "device": 3, "name": "Vlan200", "type": "virtual"},
+
+    {"id": 401, "device": 4, "name": "eth0", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "lag": 430,
+     "connected_endpoints": [{"device": 2, "name": "Ethernet3"}]},
+    {"id": 402, "device": 4, "name": "eth1", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "lag": 430,
+     "connected_endpoints": [{"device": 3, "name": "Ethernet3"}]},
+    {"id": 430, "device": 4, "name": "bond0", "type": "lag"}
+  ],
+
+  "ip_addresses": [
+    {"id": 1001, "address": "10.0.0.1/32",  "assigned_object_type": "dcim.interface", "assigned_object_id": 103},
+    {"id": 1002, "address": "10.0.0.11/32", "assigned_object_type": "dcim.interface", "assigned_object_id": 210},
+    {"id": 1003, "address": "10.0.0.12/32", "assigned_object_type": "dcim.interface", "assigned_object_id": 310},
+
+    {"_comment": "underlay P2P (/31). spine から leaf へ",
+     "id": 1011, "address": "10.1.0.0/31", "assigned_object_type": "dcim.interface", "assigned_object_id": 101},
+    {"id": 1012, "address": "10.1.0.1/31", "assigned_object_type": "dcim.interface", "assigned_object_id": 201},
+    {"id": 1013, "address": "10.1.0.2/31", "assigned_object_type": "dcim.interface", "assigned_object_id": 102},
+    {"id": 1014, "address": "10.1.0.3/31", "assigned_object_type": "dcim.interface", "assigned_object_id": 301},
+
+    {"_comment": "vlan-100-wdc-prod SVI 2 台 anycast (role: anycast + 同じ IP + 同じ VRF + 別機器 + 同じプレフィックス長)",
+     "id": 1101, "address": "172.16.100.1/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 220,
+     "role": "anycast", "vrf": 1},
+    {"id": 1102, "address": "172.16.100.1/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 320,
+     "role": "anycast", "vrf": 1},
+
+    {"_comment": "vlan-200 SVI 2 台別の IP (VRRP で冗長)",
+     "id": 1201, "address": "192.0.2.1/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 221},
+    {"id": 1202, "address": "192.0.2.2/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 321},
+    {"id": 1211, "address": "2001:db8:200::1/64", "assigned_object_type": "dcim.interface", "assigned_object_id": 221},
+    {"id": 1212, "address": "2001:db8:200::2/64", "assigned_object_type": "dcim.interface", "assigned_object_id": 321},
+
+    {"_comment": "FHRPGroup 1 の VIP (v4 + v6)。assigned_object が ipam.fhrpgroup",
+     "id": 1221, "address": "192.0.2.254/24",  "assigned_object_type": "ipam.fhrpgroup", "assigned_object_id": 1,
+     "role": "vrrp"},
+    {"id": 1222, "address": "fe80::1/64",      "assigned_object_type": "ipam.fhrpgroup", "assigned_object_id": 1,
+     "role": "vrrp"},
+
+    {"_comment": "サブ IF の p2p アドレス",
+     "id": 1301, "address": "10.9.0.1/30", "assigned_object_type": "dcim.interface", "assigned_object_id": 240}
+  ],
+
+  "fhrp_groups": [
+    {"id": 1, "group_id": 20, "protocol": "vrrp3", "name": "vlan-200-gw",
+     "_note": "IPv4 と IPv6 の VIP は ip_addresses に assigned_object: ipam.fhrpgroup で入っている"}
+  ],
+
+  "fhrp_group_assignments": [
+    {"id": 1, "group": 1, "interface_type": "dcim.interface", "interface_id": 221, "priority": 110,
+     "_note": "wdc-leaf-01 の Vlan200 が master"},
+    {"id": 2, "group": 1, "interface_type": "dcim.interface", "interface_id": 321, "priority": 100}
+  ],
+
+  "l2vpns": [
+    {"id": 1, "name": "l2vni-10100", "identifier": 10100, "type": "vxlan-evpn"}
+  ],
+
+  "l2vpn_terminations": [
+    {"id": 1, "l2vpn": 1, "assigned_object_type": "ipam.vlan", "assigned_object_id": 10,
+     "_note": "vid 100 wdc-prod に L2VNI 10100 を割り当て"}
+  ]
+}

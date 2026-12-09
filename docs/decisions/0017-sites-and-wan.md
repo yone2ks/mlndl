@@ -5,6 +5,7 @@
 - **Deciders**: mlndl-spec-architect, mlndl-linguist, mlndl-dsl-designer, network-tech-reviewer, mlndl-example-author (Pass C)、ユーザー
 - **Pass**: C (ラウンド6。[評価メモ](evaluations/adr0017/evaluation.md) を入力に再設計)
 - **Supersedes**: [drafts/0017](drafts/0017-sites-and-wan.md)
+- **Amended by**: [ADR-0031](0031-netbox-adapter-contract.md) (2026-12-09) — D1 に NetBox 経由の `labels.site` は Site の slug になることを、D7 に Region / SiteGroup / Location で終わる回線の行を足した
 - **関連**: ADR-0002 (D7 プレフィックス)、ADR-0003 (role は注釈側)、ADR-0005 (D2-1 箱と線、D4 補則 問い 1・問い 4)、ADR-0006 (endpoints)、
   [drafts/0008](drafts/0008-cloud-networks-scope-location.md) (箱もノード)、[ADR-0009](0009-membership-orthogonality.md) (labels)、
   [ADR-0010](0010-control-plane-separation.md) (D7 通り道、D8 OSPF / IS-IS、D10)、[ADR-0011](0011-layer3-data-plane.md) (D3 `name`、D6 トンネル、D7 description)、
@@ -66,6 +67,7 @@ layer1:
   値を比べて取り出すだけで、サイトという箱を作るのではない
 - サイトに属性 (住所・ラック数など) を持たせたくなったら、サイトを箱ノードにして `parent` で指す (drafts/0008、Phase 3+)。
   `labels.site` はそれまでの書き方で、昇格したあとも分類として残せる。`labels.site` に構造 (`{name:, address:}` など) を持たせない
+- **値の出どころ (2026-12-09 追記、[ADR-0031](0031-netbox-adapter-contract.md))**: NetBox のアダプターを通すと、値は NetBox の Site の **slug** (`tokyo-dc` など) になる。slug は id の文法 (ADR-0002 D1) と合う。表示名 (`Tokyo DC`) はアダプターが `meta.netbox.sites` に残す。手書きでは、これまでどおり短い名前 (`tokyo`) を勧める。値は参照ではないので、**同じトポロジーで slug と手書きの名前を混ぜると、同じサイトが別の枠に分かれる**。混ぜない。validator は検査しない
 
 ### D2. `link_role` に WAN の推奨値を足さない
 
@@ -211,8 +213,9 @@ control_plane:
 |---|---|
 | A / Z の終端がどちらも自社のデバイスの Circuit | `L1Link`。回線 ID・事業者・Commit Rate は `description` |
 | Provider Network に終端する Circuit | Provider Network ごとに箱 (`role: provider-network`、`name` はその名前) + 拠点から箱への `L1Link` |
+| Region / SiteGroup / Location に終端する Circuit (2026-12-09 追記) | 終端ごとに箱 (`role: provider-network`、`name` はその Region などの名前) + 拠点から箱への `L1Link`。終端は事業者網そのものではないが、相手の設備のまとまりとして 1 つの箱にする ([ADR-0032](0032-netbox-mapping.md) D2) |
 | Circuit Type | 箱の `name` か `description` |
-| Site | ノードの `labels.site` (Site の slug ではなく名前に近い値) |
+| Site | ノードの `labels.site` (Site の **slug**。D1。2026-12-09 に [ADR-0031](0031-netbox-adapter-contract.md) で決めた) |
 
 ## Consequences
 

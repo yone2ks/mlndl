@@ -43,7 +43,7 @@
 | `az` | Availability Zone。電源・冷却・建屋の障害単位 | `ap-northeast-1a` | クラウド・オンプレ共通。AZ ⊇ 複数 pod が一般的 |
 | `pod` | Clos ファブリックの増設単位 (Cisco PoD = Point of Delivery) | `pod-tokyo` | IS-IS / underlay BGP が pod 内で完結する。**Kubernetes Pod ではない** |
 | `rack` | 物理ラック。ToR 障害・ラック電源の単位 | `rack-a01` | |
-| `site` | 物理拠点 / データセンター建屋 | `tokyo` | DCI をまたぐ単位。値はサイトの名前をそのまま書く (`site-tokyo` としない)。図のサイトの枠にも使う。両端のノードの `site` が違うリンクがサイト間のリンク。事業者網の箱には付けない ([ADR-0017](decisions/0017-sites-and-wan.md) D1) |
+| `site` | 物理拠点 / データセンター建屋 | `tokyo` / `tokyo-dc` | DCI をまたぐ単位。値はサイトの名前をそのまま書く (`site-tokyo` としない)。図のサイトの枠にも使う。両端のノードの `site` が違うリンクがサイト間のリンク。事業者網の箱には付けない ([ADR-0017](decisions/0017-sites-and-wan.md) D1)。NetBox のアダプターを通すと NetBox の Site の slug (`tokyo-dc`) になる。同じトポロジーで slug と手書きの名前を混ぜない ([ADR-0031](decisions/0031-netbox-adapter-contract.md)) |
 | `region` | 地理リージョン | `ap-northeast-1` | クラウドのリージョン境界 |
 
 ### 管理軸 (management axis)

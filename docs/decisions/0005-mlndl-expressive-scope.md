@@ -11,6 +11,7 @@
   [ADR-0010](0010-control-plane-separation.md) (2026-11-01) — 制御プレーンを `control_plane` に分離 (D1・D3-1 の制御プレーンの行、P6、BGP unnumbered の規則)。
   2026-11-07 — D5 の Phase の札をやめ、先送りした項目を [deferred.md](deferred.md) にまとめた。
   [ADR-0030](0030-vswitch-as-node.md) (2026-12-06) — D1 (a) の「物理構成図」の定義を「箱と線。物理か仮想かは問わない」に直した (語は残す)。
+  [ADR-0031](0031-netbox-adapter-contract.md)・[ADR-0032](0032-netbox-mapping.md) (2026-12-09) — D3-1 の末尾の NetBox の IF 種別の表を ADR-0032 D3 に置き換えた。
   改訂箇所には注記を入れ、元の記述は履歴として残す。一覧は末尾の「実装同期メモ」を参照
 
 ## Context
@@ -287,6 +288,8 @@ layer3:
 
 NetBox → mlndl アダプター実装時の参照表:
 
+> **置き換え ([ADR-0032](0032-netbox-mapping.md) D3, 2026-12-09)**: 下の表は NetBox のアダプターの最初の試案で、履歴として残す。今の表は ADR-0032 D3 にある。下の表は `layer1.port_channels` と「`name` が `vlan-N` なら SVI」を前提にしていて、ADR-0023 と ADR-0011 D11 に合わない
+
 | NetBox `type` | mlndl 層 |
 |--------------|---------|
 | `1000base-t` / `10gbase-x-sfpp` / `25gbase-x-sfp28` / `100gbase-x-qsfp28` 等の物理メディア | `layer1.interfaces` |
@@ -536,6 +539,7 @@ VLAN のポートの `node` は、ADR-0013 (Pass A) では「任意 (書けば�
 | D3-2 | EVPN Ethernet Segment を `layer1.ethernet_segments` として扱った (MLAG / vPC / MC-LAG と同じ形) | ADR-0023 (2026-11-08) |
 | D3-1 Phase 1 表 | `layer1.nodes` の `overrides` をなくした | ADR-0024 (2026-11-09) |
 | D3-2 | パッチパネル・中継盤をスコープ外に追加 (行き先は DCIM) | 5 つのエージェントの検討とユーザー判断 (2026-11-30) |
+| D3-1 末尾 (NetBox Interface type 振り分けマトリクス) | ADR-0032 D3 に置き換えた。元の表は履歴として残す | ADR-0031・ADR-0032 (2026-12-09) |
 
 ## References
 

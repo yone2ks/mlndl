@@ -1,0 +1,41 @@
+{
+  "_comment": [
+    "p3-b — 補足が旧 id を指して決まらない",
+    "",
+    "シナリオ: 2 ヶ月前は vid 100 の VLAN が 1 つ (vlan-100) だけだった。",
+    "最近 NetBox で vid 100 の 2 つ目を別の VLAN Group に作ったため、衝突で id が変わった:",
+    "  - vlan-100 → vlan-100-prod   (元の VLAN、新しい id)",
+    "  - 新規       → vlan-100-dmz",
+    "",
+    "補足 YAML (p3-b-supplement.yaml) はまだ更新されておらず、svi_bindings で 'vlan: vlan-100' を",
+    "指している。アダプターはこの id が IR にないので、どちらに結ぶか決められず fatal で止める。",
+    "",
+    "Pass B §2 の 16 の実例。source_refs で追跡可能だが、補足を手で直すまでは自動化できない。"
+  ],
+
+  "sites": [{"id": 1, "name": "East DC", "slug": "east-dc"}],
+
+  "device_roles": [{"id": 1, "slug": "leaf"}],
+  "platforms":    [{"id": 1, "slug": "arista-eos"}],
+
+  "vlan_groups": [
+    {"id": 1, "name": "prod", "slug": "prod", "scope_type": "dcim.site", "scope_id": 1},
+    {"id": 2, "name": "dmz",  "slug": "dmz",  "scope_type": "dcim.site", "scope_id": 1}
+  ],
+
+  "devices": [
+    {"id": 1, "name": "east-leaf-01", "role": 1, "site": 1, "platform": 1}
+  ],
+
+  "vlans": [
+    {"id": 10, "vid": 100, "name": "app",   "group": 1, "site": 1,
+     "_note": "元は Group なしで vlan-100 だった。今は vlan-100-prod"},
+    {"id": 11, "vid": 100, "name": "guest", "group": 2, "site": 1,
+     "_note": "後から追加された vid 100"}
+  ],
+
+  "interfaces": [
+    {"id": 101, "device": 1, "name": "Vlan100", "type": "virtual",
+     "_note": "SVI。NetBox では VLAN との公式関係なし → 補足で結ぶ"}
+  ]
+}

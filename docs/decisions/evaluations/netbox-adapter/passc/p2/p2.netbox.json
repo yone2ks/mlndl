@@ -1,0 +1,95 @@
+{
+  "_comment": [
+    "p2 — VC の畳み方の 2 ケース",
+    "",
+    "  (A) VC acc-01: ふつうの VC。1 ノードに畳む。",
+    "      - 2 メンバーに同名の IF (mgmt0) があり name の衝突 → -member<vc_position> で解消",
+    "      - 2 メンバー間に 1 本のスタックのケーブル (Cable) がある → L1 リンクにしない",
+    "      - master は vc_position 0 の sw1",
+    "  (B) VC leaf-pair-01: MLAG のペアを 1 つの VC に入れた運用。",
+    "      畳むと MLAG が消えるので p2-supplement.yaml の netbox.vc_unfold で畳まないように指示。",
+    "      - 2 メンバーはそれぞれ別のノードとして出し、cable はふつうの L1 リンクにする",
+    "",
+    "NetBox 4.7: VC.name は必須だが一意ではない (同じ name の VC が複数あり得る) → VC の指定は PK。",
+    "Interface.speed は Kbps。CircuitTermination.port_speed も Kbps (p1 で使用)。"
+  ],
+
+  "sites": [
+    {"id": 1, "name": "East Access", "slug": "eacc"}
+  ],
+
+  "device_roles": [
+    {"id": 1, "slug": "access"},
+    {"id": 2, "slug": "leaf"}
+  ],
+  "platforms": [
+    {"id": 1, "slug": "cisco-ios"},
+    {"id": 2, "slug": "arista-eos"}
+  ],
+
+  "virtual_chassis": [
+    {"id": 1, "name": "acc-01",       "domain": "acc-01",       "master": 1},
+    {"id": 2, "name": "leaf-pair-01", "domain": "leaf-pair-01", "master": 3,
+     "_note": "MLAG のペアを VC に入れた運用。アダプターは畳まない (vc_unfold)"}
+  ],
+
+  "devices": [
+    {"id": 1, "name": "acc-01-sw1", "role": 1, "site": 1, "platform": 1,
+     "virtual_chassis": 1, "vc_position": 0, "vc_priority": 128},
+    {"id": 2, "name": "acc-01-sw2", "role": 1, "site": 1, "platform": 1,
+     "virtual_chassis": 1, "vc_position": 1, "vc_priority": 1},
+
+    {"id": 3, "name": "leaf-pair-01-l1", "role": 2, "site": 1, "platform": 2,
+     "virtual_chassis": 2, "vc_position": 0, "vc_priority": 128},
+    {"id": 4, "name": "leaf-pair-01-l2", "role": 2, "site": 1, "platform": 2,
+     "virtual_chassis": 2, "vc_position": 1, "vc_priority": 1}
+  ],
+
+  "interfaces": [
+    {"_comment": "──── VC acc-01 (畳む) ────",
+     "id": 101, "device": 1, "name": "mgmt0", "type": "virtual", "mgmt_only": true,
+     "_note": "member 0 側。sw2 の mgmt0 と衝突 → rename"},
+    {"id": 102, "device": 1, "name": "GigabitEthernet1/0/1", "type": "1000base-t", "speed": 1000000},
+    {"id": 103, "device": 1, "name": "GigabitEthernet1/0/48", "type": "1000base-t", "speed": 1000000,
+     "_note": "stack port (sw2 の 2/0/48 と cable でつなぐ)"},
+
+    {"id": 201, "device": 2, "name": "mgmt0", "type": "virtual", "mgmt_only": true,
+     "_note": "member 1 側。sw1 の mgmt0 と衝突 → rename"},
+    {"id": 202, "device": 2, "name": "GigabitEthernet2/0/1", "type": "1000base-t", "speed": 1000000},
+    {"id": 203, "device": 2, "name": "GigabitEthernet2/0/48", "type": "1000base-t", "speed": 1000000,
+     "_note": "stack port"},
+
+    {"_comment": "──── VC leaf-pair-01 (畳まない) ────",
+     "id": 301, "device": 3, "name": "Ethernet1",  "type": "25gbase-x-sfp28", "speed": 25000000,
+     "_note": "peer-link"},
+    {"id": 302, "device": 3, "name": "Loopback0", "type": "virtual"},
+
+    {"id": 401, "device": 4, "name": "Ethernet1",  "type": "25gbase-x-sfp28", "speed": 25000000,
+     "_note": "peer-link"},
+    {"id": 402, "device": 4, "name": "Loopback0", "type": "virtual"}
+  ],
+
+  "cables": [
+    {"_comment": "stacking cable (VC メンバー間) — 畳んだ VC の中では L1 リンクにしない",
+     "id": 1,
+     "a_terminations": [{"object_type": "dcim.interface", "object_id": 103}],
+     "b_terminations": [{"object_type": "dcim.interface", "object_id": 203}]},
+    {"_comment": "MLAG の peer-link (VC は畳まないので L1 リンクにする)",
+     "id": 2,
+     "a_terminations": [{"object_type": "dcim.interface", "object_id": 301}],
+     "b_terminations": [{"object_type": "dcim.interface", "object_id": 401}]}
+  ],
+
+  "connected_endpoints": {
+    "_comment": "取り出し層が畳んだ cable の経路。畳んだ VC 内のケーブルは connected_endpoints から外す (スタック扱い)。vc_unfold の VC はそのまま残す",
+    "301": [{"device": 4, "name": "Ethernet1"}],
+    "401": [{"device": 3, "name": "Ethernet1"}]
+  },
+
+  "ip_addresses": [
+    {"id": 1001, "address": "192.0.2.11/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 101,
+     "_note": "acc-01-sw1 の mgmt0 に管理 IP"},
+    {"id": 1002, "address": "10.0.0.31/32", "assigned_object_type": "dcim.interface", "assigned_object_id": 302},
+    {"id": 1003, "address": "10.0.0.32/32", "assigned_object_type": "dcim.interface", "assigned_object_id": 402}
+  ]
+}
