@@ -1,0 +1,105 @@
+{
+  "_comment": [
+    "b6 — 補足 YAML の具体例 (S1)。小さな EVPN fabric + vSphere ESXi で、",
+    "NetBox のコアにない情報 (VTEP・ES・vSwitch・SVI 結び付き・サブ IF タグ・L3VNI) を",
+    "補足で足す全体像を見る",
+    "",
+    "トポロジー:",
+    "  - spine (east-spine-01) 1 台",
+    "  - leaf (east-leaf-01 / 02) 2 台 MLAG",
+    "  - ESXi ホスト (east-esxi-01) 1 台 + vSS + vNIC",
+    "  - VM (vm-app-01) 1 台, VMInterface 1 つ"
+  ],
+
+  "sites": [{"id": 1, "name": "East Fabric", "slug": "east"}],
+
+  "device_roles": [
+    {"id": 1, "slug": "spine"},
+    {"id": 2, "slug": "leaf"},
+    {"id": 3, "slug": "hypervisor"}
+  ],
+  "platforms": [
+    {"id": 1, "slug": "cumulus-linux"},
+    {"id": 2, "slug": "vmware-esxi"}
+  ],
+
+  "clusters": [
+    {"id": 1, "name": "ClusterEast", "type": "vmware-vsphere"}
+  ],
+
+  "devices": [
+    {"id": 1, "name": "east-spine-01", "role": 1, "site": 1, "platform": 1},
+    {"id": 2, "name": "east-leaf-01",  "role": 2, "site": 1, "platform": 1},
+    {"id": 3, "name": "east-leaf-02",  "role": 2, "site": 1, "platform": 1},
+    {"id": 4, "name": "east-esxi-01",  "role": 3, "site": 1, "platform": 2, "cluster": 1}
+  ],
+
+  "vrfs": [
+    {"id": 1, "name": "tenant-a", "rd": "65001:100",
+     "import_targets": [{"name": "65001:100"}], "export_targets": [{"name": "65001:100"}]}
+  ],
+
+  "vlans": [
+    {"id": 10, "vid": 100, "name": "app", "site": 1}
+  ],
+
+  "interfaces": [
+    {"id": 101, "device": 1, "name": "swp1", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 2, "name": "swp51"}]},
+    {"id": 102, "device": 1, "name": "swp2", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 3, "name": "swp51"}]},
+    {"id": 103, "device": 1, "name": "lo",   "type": "virtual"},
+
+    {"id": 201, "device": 2, "name": "swp51", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 1, "name": "swp1"}]},
+    {"id": 202, "device": 2, "name": "swp49", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 3, "name": "swp49"}]},
+    {"id": 203, "device": 2, "name": "swp1",  "type": "25gbase-x-sfp28", "speed": 25000000,
+     "lag": 210, "connected_endpoints": [{"device": 4, "name": "vmnic0"}]},
+    {"id": 204, "device": 2, "name": "lo",    "type": "virtual"},
+    {"id": 210, "device": 2, "name": "bond1", "type": "lag",
+     "mode": "access", "untagged_vlan": 10},
+    {"id": 211, "device": 2, "name": "vlan100", "type": "virtual"},
+
+    {"id": 301, "device": 3, "name": "swp51", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 1, "name": "swp2"}]},
+    {"id": 302, "device": 3, "name": "swp49", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 2, "name": "swp49"}]},
+    {"id": 303, "device": 3, "name": "swp1",  "type": "25gbase-x-sfp28", "speed": 25000000,
+     "lag": 310, "connected_endpoints": [{"device": 4, "name": "vmnic1"}]},
+    {"id": 304, "device": 3, "name": "lo",    "type": "virtual"},
+    {"id": 310, "device": 3, "name": "bond1", "type": "lag",
+     "mode": "access", "untagged_vlan": 10},
+    {"id": 311, "device": 3, "name": "vlan100", "type": "virtual"},
+
+    {"id": 401, "device": 4, "name": "vmnic0", "type": "25gbase-x-sfp28",
+     "connected_endpoints": [{"device": 2, "name": "swp1"}]},
+    {"id": 402, "device": 4, "name": "vmnic1", "type": "25gbase-x-sfp28",
+     "connected_endpoints": [{"device": 3, "name": "swp1"}]}
+  ],
+
+  "virtual_machines": [
+    {"id": 1, "name": "vm-app-01", "device": 4, "cluster": 1,
+     "_note": "device が埋まっている (ADR-0032 D11 の第 1 ケース)"}
+  ],
+  "vminterfaces": [
+    {"id": 1, "virtual_machine": 1, "name": "eth0", "mode": "access", "untagged_vlan": 10}
+  ],
+
+  "ip_addresses": [
+    {"id": 1001, "address": "10.0.0.1/32",     "assigned_object_type": "dcim.interface",  "assigned_object_id": 103},
+    {"id": 1002, "address": "10.0.0.11/32",    "assigned_object_type": "dcim.interface",  "assigned_object_id": 204},
+    {"id": 1003, "address": "10.0.0.12/32",    "assigned_object_type": "dcim.interface",  "assigned_object_id": 304},
+    {"id": 1010, "address": "172.16.100.1/24", "assigned_object_type": "dcim.interface",  "assigned_object_id": 211,
+     "role": "anycast", "vrf": 1},
+    {"id": 1011, "address": "172.16.100.1/24", "assigned_object_type": "dcim.interface",  "assigned_object_id": 311,
+     "role": "anycast", "vrf": 1}
+  ],
+
+  "l2vpns": [
+    {"id": 1, "name": "l2vni-10100", "identifier": 10100, "type": "vxlan-evpn"}
+  ],
+  "l2vpn_terminations": [
+    {"id": 1, "l2vpn": 1, "assigned_object_type": "ipam.vlan", "assigned_object_id": 10}
+  ]
+}

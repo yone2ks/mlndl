@@ -1,0 +1,84 @@
+{
+  "_comment": [
+    "b4 — anycast gateway の判定 (S8)。4 ケース:",
+    "  (a) 陽性: role: anycast の同じ IP が 2 台の SVI に → anycast_gateway に写す",
+    "  (b) 陰性 1: role: anycast だが 1 台だけ (他に同じ IP の IF がない) → 捨てて報告",
+    "  (c) 陰性 2: role なし (未設定) で同じ IP が 2 台の SVI に → 捨てて報告 (推定しない)",
+    "  (d) 紛らわしい: anycast の loopback IP を VTEP の共有アドレスに使う → anycast_gateway ではない (VTEP の address)",
+    "",
+    "SVI と VLAN の結び付きは b4 では補足で明示 (NetBox 単独では SVI → VLAN の関係は公式にない。a2 で検証ずみ)"
+  ],
+
+  "sites": [{"id": 1, "name": "East Fabric", "slug": "east"}],
+
+  "device_roles": [
+    {"id": 1, "slug": "spine"},
+    {"id": 2, "slug": "leaf"}
+  ],
+  "platforms": [{"id": 1, "slug": "cumulus-linux"}],
+
+  "devices": [
+    {"id": 1, "name": "east-leaf-01", "role": 2, "site": 1, "platform": 1},
+    {"id": 2, "name": "east-leaf-02", "role": 2, "site": 1, "platform": 1}
+  ],
+
+  "vrfs": [
+    {"id": 1, "name": "tenant-a", "rd": "65001:100",
+     "import_targets": [{"name": "65001:100"}], "export_targets": [{"name": "65001:100"}]}
+  ],
+
+  "vlans": [
+    {"id": 10, "vid": 100, "name": "app", "site": 1,
+     "_note": "(a) 陽性の VLAN"},
+    {"id": 11, "vid": 200, "name": "db",  "site": 1,
+     "_note": "(b) 陰性 1 の VLAN"},
+    {"id": 12, "vid": 300, "name": "web", "site": 1,
+     "_note": "(c) 陰性 2 の VLAN (role なし)"}
+  ],
+
+  "interfaces": [
+    {"id": 101, "device": 1, "name": "lo",       "type": "virtual",
+     "_note": "leaf-01 の loopback"},
+    {"id": 102, "device": 1, "name": "vlan100",  "type": "virtual",
+     "_note": "(a) leaf-01 の SVI"},
+    {"id": 103, "device": 1, "name": "vlan200",  "type": "virtual",
+     "_note": "(b) leaf-01 の SVI (陰性 1)"},
+    {"id": 104, "device": 1, "name": "vlan300",  "type": "virtual",
+     "_note": "(c) leaf-01 の SVI (陰性 2)"},
+
+    {"id": 201, "device": 2, "name": "lo",       "type": "virtual"},
+    {"id": 202, "device": 2, "name": "vlan100",  "type": "virtual"},
+    {"id": 204, "device": 2, "name": "vlan300",  "type": "virtual",
+     "_note": "(c) leaf-02 の SVI (陰性 2)"}
+  ],
+
+  "ip_addresses": [
+    {"id": 1001, "address": "10.0.0.11/32", "assigned_object_type": "dcim.interface", "assigned_object_id": 101,
+     "role": null},
+    {"id": 1002, "address": "10.0.0.12/32", "assigned_object_type": "dcim.interface", "assigned_object_id": 201,
+     "role": null},
+
+    {"id": 1003, "address": "10.0.100.1/32", "assigned_object_type": "dcim.interface", "assigned_object_id": 101,
+     "role": "anycast",
+     "_note": "(d) 紛らわしい: loopback に付いた anycast IP。VTEP の共有アドレス用で anycast_gateway ではない"},
+    {"id": 1004, "address": "10.0.100.1/32", "assigned_object_type": "dcim.interface", "assigned_object_id": 201,
+     "role": "anycast",
+     "_note": "(d) 同上"},
+
+    {"_comment": "(a) 陽性: 2 台の vlan100 SVI に role: anycast かつ同じ IP",
+     "id": 1010, "address": "172.16.100.1/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 102,
+     "role": "anycast", "vrf": 1},
+    {"id": 1011, "address": "172.16.100.1/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 202,
+     "role": "anycast", "vrf": 1},
+
+    {"_comment": "(b) 陰性 1: role: anycast だが 1 台だけ。同じ IP の相方がいない",
+     "id": 1020, "address": "172.16.200.1/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 103,
+     "role": "anycast", "vrf": 1},
+
+    {"_comment": "(c) 陰性 2: role なしだが 2 台で同じ IP",
+     "id": 1030, "address": "172.16.30.1/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 104,
+     "role": null, "vrf": 1},
+    {"id": 1031, "address": "172.16.30.1/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 204,
+     "role": null, "vrf": 1}
+  ]
+}
