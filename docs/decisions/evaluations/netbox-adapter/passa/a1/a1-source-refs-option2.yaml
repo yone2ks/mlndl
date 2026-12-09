@@ -1,0 +1,65 @@
+# a1 源泉参照 — 案 2: `meta.source_refs` に集める
+#
+# 目的: 案 1 と同じ 1 対 N を、エントリの外に集める形で書けるか確かめる (A6)
+#
+# ADR-0027: `meta` は未知のキーを受け付ける。案 2 はエンティティのスキーマに触れず、meta だけに書くので、
+# 1.x の `meta` の受け付け方の範囲で valid になる可能性が高い (meta.* が未知のキーを受け付けると
+# どこかに書いた記憶を要確認)
+#
+# 想定: 言語の変更なしで valid (meta は未知のキーを受け付ける)。ただし「規範のキー」にするなら ADR が要る
+#
+# 書き方:
+#   meta:
+#     source_refs:
+#       netbox:
+#         base_url: https://nb.example.com/
+#         version: "4.7.6"
+#         exported_at: "..."
+#         mlndl_id → [{type, pk, note?}, ...]   # 逆引きを前提にしない
+#
+# 利点: エンティティの一覧の中が短く読める。冪等性 (A8) の順序を決めやすい (meta.source_refs.netbox.* を
+# id の昇順で書けばよい)
+#
+# 欠点: エントリを見てもどの PK から来たかが分からない (meta を見に行く必要がある)。エントリの id を
+# 変えると、meta のキーも全部直す必要がある。ツールが source_refs を落とさないよう気を付けないと、
+# エントリと meta が食い違う
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-a1-source-refs-option2
+  description: a1 の源泉参照の案 2 (meta 側)
+  network_types: [l1-physical]
+  source_refs:
+    netbox:
+      base_url: https://nb.example.com/
+      version: "4.7.6"
+      exported_at: "2026-12-09T12:00:00Z"
+      map:
+        # VC の 1 対 N
+        east-acc-01:
+          - {type: dcim.virtualchassis, pk: 1}
+          - {type: dcim.device, pk: 3, note: "master, vc_position 0"}
+          - {type: dcim.device, pk: 4, note: "member,  vc_position 1"}
+        east-core-01:
+          - {type: dcim.device, pk: 1}
+
+        # Interface の 1 対 N (L1 IF と L3 IF の両方が同じ Interface PK を指す)
+        east-core-01-ge-0-0-0:
+          - {type: dcim.interface, pk: 101}
+        east-core-01-ge-0-0-0-l3:
+          - {type: dcim.interface, pk: 101, note: "L1 IF と同じ Interface"}
+          - {type: ipam.ipaddress, pk: 1003}
+
+layer1:
+  nodes:
+    - {id: east-acc-01,  name: east-acc-01,  role: access, implementation: physical}
+    - {id: east-core-01, name: east-core-01, role: core,   implementation: physical, device_type: juniper_junos}
+
+  interfaces:
+    - {id: east-core-01-ge-0-0-0, node: east-core-01, name: ge-0/0/0}
+
+layer3:
+  interfaces:
+    - {id: east-core-01-ge-0-0-0-l3, node: east-core-01, name: ge-0/0/0, ip: 192.0.2.1/31,
+       attaches_to: {interface: east-core-01-ge-0-0-0}}

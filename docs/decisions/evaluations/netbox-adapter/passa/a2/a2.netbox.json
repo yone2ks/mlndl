@@ -1,0 +1,95 @@
+{
+  "_comment": [
+    "a2 — 小さな EVPN ファブリック (spine 1 / leaf 2 MLAG ペア / server 1)。",
+    "NetBox 4.7 の demo data にはない: VTEP、ES、SVI と VLAN の結び付き、anycast gateway、L3VNI。",
+    "ここに書いたのは NetBox のコアで持てる値だけ。a2-supplement-b.netbox.json でカスタムフィールドを足した版も用意した"
+  ],
+
+  "sites": [{"id": 1, "name": "East Fabric", "slug": "east"}],
+  "tenants": [{"id": 1, "name": "Tenant A", "slug": "tenant-a"}],
+  "device_roles": [
+    {"id": 1, "slug": "spine"},
+    {"id": 2, "slug": "leaf"},
+    {"id": 3, "slug": "server"}
+  ],
+  "platforms": [{"id": 1, "slug": "cumulus-linux"}, {"id": 2, "slug": "linux"}],
+
+  "devices": [
+    {"id": 1, "name": "east-spine-01", "role": 1, "site": 1, "platform": 1, "tenant": 1},
+    {"id": 2, "name": "east-leaf-01",  "role": 2, "site": 1, "platform": 1, "tenant": 1},
+    {"id": 3, "name": "east-leaf-02",  "role": 2, "site": 1, "platform": 1, "tenant": 1},
+    {"id": 4, "name": "east-srv-01",   "role": 3, "site": 1, "platform": 2, "tenant": 1}
+  ],
+
+  "vrfs": [
+    {"id": 1, "name": "tenant-a", "rd": "65001:100",
+     "import_targets": [{"name": "65001:100"}], "export_targets": [{"name": "65001:100"}]}
+  ],
+
+  "vlans": [
+    {"id": 10, "vid": 100, "name": "app", "site": 1},
+    {"id": 11, "vid": 200, "name": "db",  "site": 1}
+  ],
+
+  "interfaces": [
+    {"id": 101, "device": 1, "name": "swp1", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 2, "name": "swp51"}]},
+    {"id": 102, "device": 1, "name": "swp2", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 3, "name": "swp51"}]},
+    {"id": 103, "device": 1, "name": "lo",   "type": "virtual"},
+
+    {"id": 201, "device": 2, "name": "swp51", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 1, "name": "swp1"}]},
+    {"id": 202, "device": 2, "name": "swp49", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 3, "name": "swp49"}], "_note": "peer-link"},
+    {"id": 203, "device": 2, "name": "swp1",  "type": "25gbase-x-sfp28", "speed": 25000000,
+     "lag": 210, "connected_endpoints": [{"device": 4, "name": "ens1"}]},
+    {"id": 204, "device": 2, "name": "lo",    "type": "virtual"},
+    {"id": 210, "device": 2, "name": "bond1", "type": "lag",
+     "mode": "access", "untagged_vlan": 10},
+
+    {"id": 301, "device": 3, "name": "swp51", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 1, "name": "swp2"}]},
+    {"id": 302, "device": 3, "name": "swp49", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "connected_endpoints": [{"device": 2, "name": "swp49"}], "_note": "peer-link"},
+    {"id": 303, "device": 3, "name": "swp1",  "type": "25gbase-x-sfp28", "speed": 25000000,
+     "lag": 310, "connected_endpoints": [{"device": 4, "name": "ens2"}]},
+    {"id": 304, "device": 3, "name": "lo",    "type": "virtual"},
+    {"id": 310, "device": 3, "name": "bond1", "type": "lag",
+     "mode": "access", "untagged_vlan": 10},
+
+    {"id": 401, "device": 4, "name": "ens1", "type": "25gbase-x-sfp28",
+     "connected_endpoints": [{"device": 2, "name": "swp1"}]},
+    {"id": 402, "device": 4, "name": "ens2", "type": "25gbase-x-sfp28",
+     "connected_endpoints": [{"device": 3, "name": "swp1"}]},
+
+    {"_comment": "SVI (NetBox では type: virtual の IF)。VLAN との結び付きは NetBox の公式関係にはない",
+     "id": 211, "device": 2, "name": "vlan100", "type": "virtual",
+     "mode": null, "untagged_vlan": 10, "_note": "untagged_vlan で vid を示唆しているが公式の関係ではない"},
+    {"id": 311, "device": 3, "name": "vlan100", "type": "virtual",
+     "mode": null, "untagged_vlan": 10, "_note": "同上"}
+  ],
+
+  "ip_addresses": [
+    {"id": 1001, "address": "10.0.0.1/32",     "assigned_object_type": "dcim.interface", "assigned_object_id": 103},
+    {"id": 1002, "address": "10.0.0.11/32",    "assigned_object_type": "dcim.interface", "assigned_object_id": 204},
+    {"id": 1003, "address": "10.0.0.12/32",    "assigned_object_type": "dcim.interface", "assigned_object_id": 304},
+    {"id": 1004, "address": "10.1.0.0/31",     "assigned_object_type": "dcim.interface", "assigned_object_id": 101},
+    {"id": 1005, "address": "10.1.0.1/31",     "assigned_object_type": "dcim.interface", "assigned_object_id": 201},
+    {"id": 1006, "address": "10.1.0.2/31",     "assigned_object_type": "dcim.interface", "assigned_object_id": 102},
+    {"id": 1007, "address": "10.1.0.3/31",     "assigned_object_type": "dcim.interface", "assigned_object_id": 301},
+    {"id": 1008, "address": "172.16.100.1/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 211, "vrf": 1,
+                                               "role": "anycast",
+                                               "_note": "leaf-01 の SVI。role: anycast があるが、anycast gateway の意味とは限らない"},
+    {"id": 1009, "address": "172.16.100.1/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 311, "vrf": 1,
+                                               "role": "anycast"}
+  ],
+
+  "l2vpns": [
+    {"id": 1, "name": "l2vni-10100", "identifier": 10100, "type": "vxlan-evpn",
+     "import_targets": [{"name": "65001:10100"}], "export_targets": [{"name": "65001:10100"}]}
+  ],
+  "l2vpn_terminations": [
+    {"id": 1, "l2vpn": 1, "assigned_object_type": "ipam.vlan", "assigned_object_id": 10}
+  ]
+}

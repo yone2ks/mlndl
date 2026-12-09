@@ -1,0 +1,90 @@
+# a2 — 案 (c) の結果: a2-core-only.yaml に a2-overlay.yaml を重ねたマージ結果
+#
+# アダプター (想像の実装) が、a2-core-only.yaml を基に a2-overlay.yaml のエントリを「id が同じなら部分上書き、
+# なければ追加」で混ぜ合わせたら、この YAML になる、という見本。手で書いた
+#
+# 想定: valid のつもり。案 (b) と同じ結果になるはず
+#
+# 気付いたこと:
+#   - overlay の「部分上書き」の規約はどこかに書かないと決まらない (A7-c の設計上の論点)。
+#     たとえば layer2.vlans の `vlan-100` の access_ports は、case A で「置き換える」、case B で
+#     「結合する (重複は error)」のどちらを既定にするか。ここは置き換えで書いた
+#   - マージの順序は決定的にしないと冪等性 (A8) が崩れる
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-a2-supplement-c
+  description: a2-core-only.yaml + a2-overlay.yaml (merged result)
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - {id: east-spine-01, role: spine,  implementation: physical, device_type: cumulus_linux, labels: {site: east, tenant: tenant-a}}
+    - {id: east-leaf-01,  role: leaf,   implementation: physical, device_type: cumulus_linux, labels: {site: east, tenant: tenant-a}}
+    - {id: east-leaf-02,  role: leaf,   implementation: physical, device_type: cumulus_linux, labels: {site: east, tenant: tenant-a}}
+    - {id: east-srv-01,   role: server, implementation: physical, device_type: linux,         labels: {site: east, tenant: tenant-a}}
+
+  interfaces:
+    - {id: east-spine-01-swp1, node: east-spine-01, name: swp1}
+    - {id: east-spine-01-swp2, node: east-spine-01, name: swp2}
+    - {id: east-leaf-01-swp51, node: east-leaf-01, name: swp51}
+    - {id: east-leaf-01-swp49, node: east-leaf-01, name: swp49}
+    - {id: east-leaf-01-swp1,  node: east-leaf-01, name: swp1}
+    - {id: east-leaf-02-swp51, node: east-leaf-02, name: swp51}
+    - {id: east-leaf-02-swp49, node: east-leaf-02, name: swp49}
+    - {id: east-leaf-02-swp1,  node: east-leaf-02, name: swp1}
+    - {id: east-srv-01-ens1, node: east-srv-01, name: ens1}
+    - {id: east-srv-01-ens2, node: east-srv-01, name: ens2}
+
+  links:
+    - {id: link-east-spine-01-leaf-01, endpoints: [east-spine-01-swp1, east-leaf-01-swp51], link_speed: 25G}
+    - {id: link-east-spine-01-leaf-02, endpoints: [east-spine-01-swp2, east-leaf-02-swp51], link_speed: 25G}
+    - {id: link-east-leaf-01-leaf-02,  endpoints: [east-leaf-01-swp49, east-leaf-02-swp49], link_speed: 25G, link_role: peer-link}
+    - {id: link-east-leaf-01-srv-01,   endpoints: [east-leaf-01-swp1,  east-srv-01-ens1],   link_speed: 25G}
+    - {id: link-east-leaf-02-srv-01,   endpoints: [east-leaf-02-swp1,  east-srv-01-ens2],   link_speed: 25G}
+
+  lags:
+    - {id: lag-east-leaf-01-bond1, node: east-leaf-01, name: bond1, members: [east-leaf-01-swp1]}
+    - {id: lag-east-leaf-02-bond1, node: east-leaf-02, name: bond1, members: [east-leaf-02-swp1]}
+
+  ethernet_segments:
+    - {id: es-server-01, members: [{lag: lag-east-leaf-01-bond1}, {lag: lag-east-leaf-02-bond1}]}
+
+layer2:
+  vlans:
+    - {id: vlan-100, vlan_id: 100, name: app, access_ports: [{ethernet_segment: es-server-01}]}
+    - {id: vlan-200, vlan_id: 200, name: db}
+    - {id: vlan-3001, vlan_id: 3001, name: transit-tenant-a, description: "L3VNI 50001 transit (no host ports)"}
+
+  vteps:
+    - {id: vtep-east-leaf-01-02, sources: [east-leaf-01-lo, east-leaf-02-lo], address: 10.0.100.1/32}
+
+  vxlans:
+    - {id: vni-10100, type: l2vni, vni: 10100, vlans: [vlan-100], vteps: [vtep-east-leaf-01-02]}
+    - {id: vni-50001, type: l3vni, vni: 50001, vrf: vrf-tenant-a, irb_mode: symmetric}
+
+layer3:
+  vrfs:
+    - {id: vrf-default}
+    - {id: vrf-tenant-a, rd: "65001:100", l3vni: vni-50001,
+       route_targets: {import: ["65001:100"], export: ["65001:100"]}}
+
+  interfaces:
+    - {id: east-spine-01-lo, node: east-spine-01, name: lo, ip: 10.0.0.1/32}
+    - {id: east-leaf-01-lo,  node: east-leaf-01,  name: lo, ip: 10.0.0.11/32}
+    - {id: east-leaf-02-lo,  node: east-leaf-02,  name: lo, ip: 10.0.0.12/32}
+    - {id: east-spine-01-swp1-l3, node: east-spine-01, name: swp1, ip: 10.1.0.0/31, attaches_to: {interface: east-spine-01-swp1}}
+    - {id: east-spine-01-swp2-l3, node: east-spine-01, name: swp2, ip: 10.1.0.2/31, attaches_to: {interface: east-spine-01-swp2}}
+    - {id: east-leaf-01-swp51-l3, node: east-leaf-01,  name: swp51, ip: 10.1.0.1/31, attaches_to: {interface: east-leaf-01-swp51}}
+    - {id: east-leaf-02-swp51-l3, node: east-leaf-02,  name: swp51, ip: 10.1.0.3/31, attaches_to: {interface: east-leaf-02-swp51}}
+
+    - {id: east-leaf-01-vlan100, node: east-leaf-01, name: vlan100,
+       attaches_to: {vlan: vlan-100}, ip: 172.16.100.1/24, vrf: vrf-tenant-a,
+       gateway_redundancy: [{mode: anycast_gateway}]}
+    - {id: east-leaf-02-vlan100, node: east-leaf-02, name: vlan100,
+       attaches_to: {vlan: vlan-100}, ip: 172.16.100.1/24, vrf: vrf-tenant-a,
+       gateway_redundancy: [{mode: anycast_gateway}]}
+
+    - {id: east-leaf-01-vlan3001, node: east-leaf-01, name: vlan3001, attaches_to: {vlan: vlan-3001}, vrf: vrf-tenant-a}
+    - {id: east-leaf-02-vlan3001, node: east-leaf-02, name: vlan3001, attaches_to: {vlan: vlan-3001}, vrf: vrf-tenant-a}
