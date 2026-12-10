@@ -1,0 +1,479 @@
+# データセンター 1 つ: Spine-Leaf の EVPN-VXLAN と、その上の仮想化 (ndl-viz のデモ「データセンター」)
+#
+# 構成:
+#   - spine 2 台、leaf 2 組 (ラック rack-a01 の leaf1 / leaf2、ラック rack-a02 の leaf3 / leaf4)。leaf の組は MLAG (Ethernet Segment)
+#   - ラック rack-a01: ESXi 3 台。ホストごとの vSwitch (ADR-0030) に FW 2 台とアプリの VM 4 台が載る
+#   - ラック rack-a02: ベアメタルのサーバー 2 台と、外 (インターネット) に出る border 2 台
+#   - underlay と overlay は spine と leaf の 1 本の eBGP で運ぶ (ipv4_unicast と l2vpn_evpn)
+#   - テナント 2 つ (VRF tenant-a / tenant-b) は L3VNI で leaf の間をつなぎ、border には VRF-lite で渡す
+#   - labels: ラック (rack)、vSphere のクラスタ (cluster: edge / compute)、テナント (tenant)
+#
+# 層をまたいで読むところ:
+#   (1) 同じセグメントが 2 つのラックにまたがる
+#       - VLAN 110 (tenant-a) は L2VNI 10110 で、ラック rack-a01 の VM とラック rack-a02 のベアメタル bm-a1 を 1 つのセグメントにする
+#       - そのゲートウェイは FW の VRRP (vfw-a1 / vfw-a2)。bm-a1 の通信は VXLAN でラック rack-a01 の FW まで届く
+#   (2) 冗長に見えて、物理の基盤は 1 つ (隠れた単一障害点)
+#       - FW 2 台は VRRP の組で、leaf への BGP も 2 台ずつ張る。しかし 2 台とも esxi-01 (cluster: edge) の上
+#       - esxi-01 が落ちると tenant-a の出口がすべて止まる
+#   (3) 論理は 3 本、物理は 1 本
+#       - leaf3 ↔ border1 は物理リンク 1 本。その上にサブ IF を 3 つ (default / tenant-a / tenant-b) 載せ、VRF ごとに eBGP を張る
+
+ndl_version: "1.0"
+
+meta:
+  name: datacenter
+  description: Spine-Leaf EVPN-VXLAN fabric with two MLAG leaf pairs, ESXi hosts with vSwitches and VMs, bare-metal servers and border routers
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    # ── ファブリック ──
+    - {id: spine1, name: Spine-1, role: spine, implementation: physical, device_type: cumulus_linux}
+    - {id: spine2, name: Spine-2, role: spine, implementation: physical, device_type: cumulus_linux}
+    - {id: leaf1, name: Leaf-1, role: leaf, implementation: physical, device_type: cumulus_linux, labels: {rack: rack-a01}}
+    - {id: leaf2, name: Leaf-2, role: leaf, implementation: physical, device_type: cumulus_linux, labels: {rack: rack-a01}}
+    - {id: leaf3, name: Leaf-3, role: leaf, implementation: physical, device_type: cumulus_linux, labels: {rack: rack-a02}}
+    - {id: leaf4, name: Leaf-4, role: leaf, implementation: physical, device_type: cumulus_linux, labels: {rack: rack-a02}}
+
+    # ── 外への出口 ──
+    - {id: border1, name: Border-1, role: border, implementation: physical, device_type: juniper_mx, labels: {rack: rack-a02}}
+    - {id: border2, name: Border-2, role: border, implementation: physical, device_type: juniper_mx, labels: {rack: rack-a02}}
+    - {id: net-internet, name: Internet (ISP-A), role: provider-network}
+
+    # ── ESXi ホスト (ラック rack-a01)。クラスタはホストに書く (ADR-0030 D10) ──
+    - {id: esxi-01, name: ESXi-01, role: hypervisor, implementation: physical, device_type: vmware_esxi, labels: {rack: rack-a01, cluster: edge}}
+    - {id: esxi-02, name: ESXi-02, role: hypervisor, implementation: physical, device_type: vmware_esxi, labels: {rack: rack-a01, cluster: compute}}
+    - {id: esxi-03, name: ESXi-03, role: hypervisor, implementation: physical, device_type: vmware_esxi, labels: {rack: rack-a01, cluster: compute}}
+
+    # ── vSwitch (vDS のホストのインスタンス。ホストごとに 1 つ) ──
+    - {id: vsw-esxi01-prod, name: vDS-Prod@ESXi-01, role: vswitch, attaches_to: esxi-01}
+    - {id: vsw-esxi02-prod, name: vDS-Prod@ESXi-02, role: vswitch, attaches_to: esxi-02}
+    - {id: vsw-esxi03-prod, name: vDS-Prod@ESXi-03, role: vswitch, attaches_to: esxi-03}
+
+    # ── VM ──
+    - {id: vfw-a1, name: vFW-A1, role: firewall, implementation: vm, device_type: fortigate_vm, attaches_to: esxi-01, labels: {tenant: tenant-a}}
+    - {id: vfw-a2, name: vFW-A2, role: firewall, implementation: vm, device_type: fortigate_vm, attaches_to: esxi-01, labels: {tenant: tenant-a}}
+    - {id: app-a1, name: App-A1, role: server, implementation: vm, device_type: linux, attaches_to: esxi-02, labels: {tenant: tenant-a}}
+    - {id: app-a2, name: App-A2, role: server, implementation: vm, device_type: linux, attaches_to: esxi-03, labels: {tenant: tenant-a}}
+    - {id: app-b1, name: App-B1, role: server, implementation: vm, device_type: linux, attaches_to: esxi-02, labels: {tenant: tenant-b}}
+    - {id: app-b2, name: App-B2, role: server, implementation: vm, device_type: linux, attaches_to: esxi-03, labels: {tenant: tenant-b}}
+
+    # ── ベアメタルのサーバー (ラック rack-a02) ──
+    - {id: bm-a1, name: BM-A1, role: server, implementation: physical, device_type: linux, labels: {rack: rack-a02, tenant: tenant-a}}
+    - {id: bm-b1, name: BM-B1, role: server, implementation: physical, device_type: linux, labels: {rack: rack-a02, tenant: tenant-b}}
+
+  interfaces:
+    # ── spine ──
+    - {id: spine1-swp1, node: spine1, name: swp1}
+    - {id: spine1-swp2, node: spine1, name: swp2}
+    - {id: spine1-swp3, node: spine1, name: swp3}
+    - {id: spine1-swp4, node: spine1, name: swp4}
+    - {id: spine2-swp1, node: spine2, name: swp1}
+    - {id: spine2-swp2, node: spine2, name: swp2}
+    - {id: spine2-swp3, node: spine2, name: swp3}
+    - {id: spine2-swp4, node: spine2, name: swp4}
+
+    # ── leaf1 / leaf2 (ラック rack-a01) ──
+    - {id: leaf1-swp1,  node: leaf1, name: swp1}
+    - {id: leaf1-swp2,  node: leaf1, name: swp2}
+    - {id: leaf1-swp3,  node: leaf1, name: swp3}
+    - {id: leaf1-swp49, node: leaf1, name: swp49}
+    - {id: leaf1-swp50, node: leaf1, name: swp50}
+    - {id: leaf1-swp51, node: leaf1, name: swp51}
+    - {id: leaf1-swp52, node: leaf1, name: swp52}
+    - {id: leaf2-swp1,  node: leaf2, name: swp1}
+    - {id: leaf2-swp2,  node: leaf2, name: swp2}
+    - {id: leaf2-swp3,  node: leaf2, name: swp3}
+    - {id: leaf2-swp49, node: leaf2, name: swp49}
+    - {id: leaf2-swp50, node: leaf2, name: swp50}
+    - {id: leaf2-swp51, node: leaf2, name: swp51}
+    - {id: leaf2-swp52, node: leaf2, name: swp52}
+
+    # ── leaf3 / leaf4 (ラック rack-a02) ──
+    - {id: leaf3-swp1,  node: leaf3, name: swp1}
+    - {id: leaf3-swp10, node: leaf3, name: swp10}
+    - {id: leaf3-swp49, node: leaf3, name: swp49}
+    - {id: leaf3-swp50, node: leaf3, name: swp50}
+    - {id: leaf3-swp51, node: leaf3, name: swp51}
+    - {id: leaf3-swp52, node: leaf3, name: swp52}
+    - {id: leaf4-swp1,  node: leaf4, name: swp1}
+    - {id: leaf4-swp2,  node: leaf4, name: swp2}
+    - {id: leaf4-swp10, node: leaf4, name: swp10}
+    - {id: leaf4-swp49, node: leaf4, name: swp49}
+    - {id: leaf4-swp50, node: leaf4, name: swp50}
+    - {id: leaf4-swp51, node: leaf4, name: swp51}
+    - {id: leaf4-swp52, node: leaf4, name: swp52}
+
+    # ── border と事業者網 ──
+    - {id: border1-ge-0-0-0, node: border1, name: ge-0/0/0}
+    - {id: border1-ge-0-0-1, node: border1, name: ge-0/0/1}
+    - {id: border2-ge-0-0-0, node: border2, name: ge-0/0/0}
+    - {id: border2-ge-0-0-1, node: border2, name: ge-0/0/1}
+    - {id: net-internet-border1, node: net-internet, name: to-border1}
+    - {id: net-internet-border2, node: net-internet, name: to-border2}
+
+    # ── ESXi ホスト: 物理 NIC と vmk0 ──
+    - {id: esxi-01-vmnic0, node: esxi-01, name: vmnic0}
+    - {id: esxi-01-vmnic1, node: esxi-01, name: vmnic1}
+    - {id: esxi-02-vmnic0, node: esxi-02, name: vmnic0}
+    - {id: esxi-02-vmnic1, node: esxi-02, name: vmnic1}
+    - {id: esxi-03-vmnic0, node: esxi-03, name: vmnic0}
+    - {id: esxi-03-vmnic1, node: esxi-03, name: vmnic1}
+    - {id: esxi-01-vmk0, node: esxi-01, name: vmk0}
+    - {id: esxi-02-vmk0, node: esxi-02, name: vmk0}
+    - {id: esxi-03-vmk0, node: esxi-03, name: vmk0}
+
+    # ── vSwitch: アップリンクは vmnic に載る (線では結ばない)。ポートは vNIC と vmk0 を受ける ──
+    - {id: vsw-esxi01-prod-uplink0, node: vsw-esxi01-prod, name: uplink0, attaches_to: {interface: esxi-01-vmnic0}}
+    - {id: vsw-esxi01-prod-uplink1, node: vsw-esxi01-prod, name: uplink1, attaches_to: {interface: esxi-01-vmnic1}}
+    - {id: vsw-esxi02-prod-uplink0, node: vsw-esxi02-prod, name: uplink0, attaches_to: {interface: esxi-02-vmnic0}}
+    - {id: vsw-esxi02-prod-uplink1, node: vsw-esxi02-prod, name: uplink1, attaches_to: {interface: esxi-02-vmnic1}}
+    - {id: vsw-esxi03-prod-uplink0, node: vsw-esxi03-prod, name: uplink0, attaches_to: {interface: esxi-03-vmnic0}}
+    - {id: vsw-esxi03-prod-uplink1, node: vsw-esxi03-prod, name: uplink1, attaches_to: {interface: esxi-03-vmnic1}}
+    - {id: vsw-esxi01-prod-vmk0, node: vsw-esxi01-prod, name: vmk0}
+    - {id: vsw-esxi02-prod-vmk0, node: vsw-esxi02-prod, name: vmk0}
+    - {id: vsw-esxi03-prod-vmk0, node: vsw-esxi03-prod, name: vmk0}
+    # VM 向けのポートの id は port-<vNIC の id>。ホスト名を入れない (vMotion で直すのは VM の attaches_to とポートの node だけ。ADR-0030 D10)
+    - {id: port-vfw-a1-port1, node: vsw-esxi01-prod, name: vfw-a1.port1}
+    - {id: port-vfw-a1-port2, node: vsw-esxi01-prod, name: vfw-a1.port2}
+    - {id: port-vfw-a2-port1, node: vsw-esxi01-prod, name: vfw-a2.port1}
+    - {id: port-vfw-a2-port2, node: vsw-esxi01-prod, name: vfw-a2.port2}
+    - {id: port-app-a1-eth0,  node: vsw-esxi02-prod, name: app-a1.eth0}
+    - {id: port-app-b1-eth0,  node: vsw-esxi02-prod, name: app-b1.eth0}
+    - {id: port-app-a2-eth0,  node: vsw-esxi03-prod, name: app-a2.eth0}
+    - {id: port-app-b2-eth0,  node: vsw-esxi03-prod, name: app-b2.eth0}
+
+    # ── VM の vNIC ──
+    - {id: vfw-a1-port1, node: vfw-a1, name: port1}
+    - {id: vfw-a1-port2, node: vfw-a1, name: port2}
+    - {id: vfw-a2-port1, node: vfw-a2, name: port1}
+    - {id: vfw-a2-port2, node: vfw-a2, name: port2}
+    - {id: app-a1-eth0, node: app-a1, name: eth0}
+    - {id: app-a2-eth0, node: app-a2, name: eth0}
+    - {id: app-b1-eth0, node: app-b1, name: eth0}
+    - {id: app-b2-eth0, node: app-b2, name: eth0}
+
+    # ── ベアメタル ──
+    - {id: bm-a1-eth0, node: bm-a1, name: eth0}
+    - {id: bm-a1-eth1, node: bm-a1, name: eth1}
+    - {id: bm-b1-eth0, node: bm-b1, name: eth0}
+
+  links:
+    # ── spine ↔ leaf ──
+    - {id: link-spine1-leaf1, endpoints: [spine1-swp1, leaf1-swp51], link_speed: 100G, link_role: underlay}
+    - {id: link-spine1-leaf2, endpoints: [spine1-swp2, leaf2-swp51], link_speed: 100G, link_role: underlay}
+    - {id: link-spine1-leaf3, endpoints: [spine1-swp3, leaf3-swp51], link_speed: 100G, link_role: underlay}
+    - {id: link-spine1-leaf4, endpoints: [spine1-swp4, leaf4-swp51], link_speed: 100G, link_role: underlay}
+    - {id: link-spine2-leaf1, endpoints: [spine2-swp1, leaf1-swp52], link_speed: 100G, link_role: underlay}
+    - {id: link-spine2-leaf2, endpoints: [spine2-swp2, leaf2-swp52], link_speed: 100G, link_role: underlay}
+    - {id: link-spine2-leaf3, endpoints: [spine2-swp3, leaf3-swp52], link_speed: 100G, link_role: underlay}
+    - {id: link-spine2-leaf4, endpoints: [spine2-swp4, leaf4-swp52], link_speed: 100G, link_role: underlay}
+
+    # ── MLAG のピアリンク ──
+    - {id: link-leaf1-leaf2-1, endpoints: [leaf1-swp49, leaf2-swp49], link_speed: 100G, link_role: peer-link}
+    - {id: link-leaf1-leaf2-2, endpoints: [leaf1-swp50, leaf2-swp50], link_speed: 100G, link_role: peer-link}
+    - {id: link-leaf3-leaf4-1, endpoints: [leaf3-swp49, leaf4-swp49], link_speed: 100G, link_role: peer-link}
+    - {id: link-leaf3-leaf4-2, endpoints: [leaf3-swp50, leaf4-swp50], link_speed: 100G, link_role: peer-link}
+
+    # ── leaf ↔ ESXi ──
+    - {id: link-leaf1-esxi01, endpoints: [leaf1-swp1, esxi-01-vmnic0], link_speed: 25G, link_role: access}
+    - {id: link-leaf2-esxi01, endpoints: [leaf2-swp1, esxi-01-vmnic1], link_speed: 25G, link_role: access}
+    - {id: link-leaf1-esxi02, endpoints: [leaf1-swp2, esxi-02-vmnic0], link_speed: 25G, link_role: access}
+    - {id: link-leaf2-esxi02, endpoints: [leaf2-swp2, esxi-02-vmnic1], link_speed: 25G, link_role: access}
+    - {id: link-leaf1-esxi03, endpoints: [leaf1-swp3, esxi-03-vmnic0], link_speed: 25G, link_role: access}
+    - {id: link-leaf2-esxi03, endpoints: [leaf2-swp3, esxi-03-vmnic1], link_speed: 25G, link_role: access}
+
+    # ── leaf ↔ ベアメタル ──
+    - {id: link-leaf3-bm-a1, endpoints: [leaf3-swp1, bm-a1-eth0], link_speed: 10G, link_role: access}
+    - {id: link-leaf4-bm-a1, endpoints: [leaf4-swp1, bm-a1-eth1], link_speed: 10G, link_role: access}
+    - {id: link-leaf4-bm-b1, endpoints: [leaf4-swp2, bm-b1-eth0], link_speed: 10G, link_role: access}
+
+    # ── leaf ↔ border ↔ インターネット ──
+    - {id: link-leaf3-border1, endpoints: [leaf3-swp10, border1-ge-0-0-0], link_speed: 10G, link_role: uplink}
+    - {id: link-leaf4-border2, endpoints: [leaf4-swp10, border2-ge-0-0-0], link_speed: 10G, link_role: uplink}
+    - {id: link-border1-internet, endpoints: [border1-ge-0-0-1, net-internet-border1], link_speed: 1G, link_role: uplink, description: "ISP-A circuit A-1001"}
+    - {id: link-border2-internet, endpoints: [border2-ge-0-0-1, net-internet-border2], link_speed: 1G, link_role: uplink, description: "ISP-A circuit A-1002"}
+
+    # ── vNIC / vmk0 ↔ vSwitch のポート (仮想の線。link_speed は書かない) ──
+    - {id: link-esxi01-vmk, endpoints: [esxi-01-vmk0, vsw-esxi01-prod-vmk0]}
+    - {id: link-esxi02-vmk, endpoints: [esxi-02-vmk0, vsw-esxi02-prod-vmk0]}
+    - {id: link-esxi03-vmk, endpoints: [esxi-03-vmk0, vsw-esxi03-prod-vmk0]}
+    - {id: link-vfw-a1-p1, endpoints: [vfw-a1-port1, port-vfw-a1-port1]}
+    - {id: link-vfw-a1-p2, endpoints: [vfw-a1-port2, port-vfw-a1-port2]}
+    - {id: link-vfw-a2-p1, endpoints: [vfw-a2-port1, port-vfw-a2-port1]}
+    - {id: link-vfw-a2-p2, endpoints: [vfw-a2-port2, port-vfw-a2-port2]}
+    - {id: link-app-a1, endpoints: [app-a1-eth0, port-app-a1-eth0]}
+    - {id: link-app-b1, endpoints: [app-b1-eth0, port-app-b1-eth0]}
+    - {id: link-app-a2, endpoints: [app-a2-eth0, port-app-a2-eth0]}
+    - {id: link-app-b2, endpoints: [app-b2-eth0, port-app-b2-eth0]}
+
+  lags:
+    # ピアリンクは普通の LAG (ADR-0023)
+    - {id: lag-leaf1-peerlink, node: leaf1, name: peerlink, members: [leaf1-swp49, leaf1-swp50], lacp: {mode: active}}
+    - {id: lag-leaf2-peerlink, node: leaf2, name: peerlink, members: [leaf2-swp49, leaf2-swp50], lacp: {mode: active}}
+    - {id: lag-leaf3-peerlink, node: leaf3, name: peerlink, members: [leaf3-swp49, leaf3-swp50], lacp: {mode: active}}
+    - {id: lag-leaf4-peerlink, node: leaf4, name: peerlink, members: [leaf4-swp49, leaf4-swp50], lacp: {mode: active}}
+    # leaf のホスト向けの LAG (機器ごとに 1 つ)
+    - {id: lag-leaf1-esxi01, node: leaf1, name: bond1, members: [leaf1-swp1], lacp: {mode: active}}
+    - {id: lag-leaf2-esxi01, node: leaf2, name: bond1, members: [leaf2-swp1], lacp: {mode: active}}
+    - {id: lag-leaf1-esxi02, node: leaf1, name: bond2, members: [leaf1-swp2], lacp: {mode: active}}
+    - {id: lag-leaf2-esxi02, node: leaf2, name: bond2, members: [leaf2-swp2], lacp: {mode: active}}
+    - {id: lag-leaf1-esxi03, node: leaf1, name: bond3, members: [leaf1-swp3], lacp: {mode: active}}
+    - {id: lag-leaf2-esxi03, node: leaf2, name: bond3, members: [leaf2-swp3], lacp: {mode: active}}
+    - {id: lag-leaf3-bm-a1, node: leaf3, name: bond1, members: [leaf3-swp1], lacp: {mode: active}}
+    - {id: lag-leaf4-bm-a1, node: leaf4, name: bond1, members: [leaf4-swp1], lacp: {mode: active}}
+    # vSwitch の LAG (vDS の LAG。束ねているのは vSwitch)
+    - {id: lag-vsw-esxi01-prod-uplink, node: vsw-esxi01-prod, name: lag-uplink, members: [vsw-esxi01-prod-uplink0, vsw-esxi01-prod-uplink1], lacp: {mode: active}}
+    - {id: lag-vsw-esxi02-prod-uplink, node: vsw-esxi02-prod, name: lag-uplink, members: [vsw-esxi02-prod-uplink0, vsw-esxi02-prod-uplink1], lacp: {mode: active}}
+    - {id: lag-vsw-esxi03-prod-uplink, node: vsw-esxi03-prod, name: lag-uplink, members: [vsw-esxi03-prod-uplink0, vsw-esxi03-prod-uplink1], lacp: {mode: active}}
+    # ベアメタルの bond
+    - {id: lag-bm-a1-bond0, node: bm-a1, name: bond0, members: [bm-a1-eth0, bm-a1-eth1], lacp: {mode: active}}
+
+  ethernet_segments:
+    # leaf の組を相手から 1 本に見せる (MLAG)。脚は leaf 側だけ
+    - {id: es-esxi01, members: [{lag: lag-leaf1-esxi01}, {lag: lag-leaf2-esxi01}]}
+    - {id: es-esxi02, members: [{lag: lag-leaf1-esxi02}, {lag: lag-leaf2-esxi02}]}
+    - {id: es-esxi03, members: [{lag: lag-leaf1-esxi03}, {lag: lag-leaf2-esxi03}]}
+    - {id: es-bm-a1, members: [{lag: lag-leaf3-bm-a1}, {lag: lag-leaf4-bm-a1}]}
+
+layer2:
+  vlans:
+    # ESXi の管理 (vmk0)。ラック rack-a01 の中だけ (VXLAN に載せない)
+    - id: vlan-10
+      vlan_id: 10
+      name: mgmt
+      trunk_ports:
+        - {ethernet_segment: es-esxi01}
+        - {ethernet_segment: es-esxi02}
+        - {ethernet_segment: es-esxi03}
+        - {lag: lag-vsw-esxi01-prod-uplink}
+        - {lag: lag-vsw-esxi02-prod-uplink}
+        - {lag: lag-vsw-esxi03-prod-uplink}
+      access_ports:
+        - {interface: vsw-esxi01-prod-vmk0}
+        - {interface: vsw-esxi02-prod-vmk0}
+        - {interface: vsw-esxi03-prod-vmk0}
+    # tenant-a の FW と leaf の間 (FW は leaf と BGP を張る)。esxi-01 にしか FW がないので、ポートは esxi-01 のものだけ
+    - id: vlan-100
+      vlan_id: 100
+      name: tenant-a-transit
+      trunk_ports:
+        - {ethernet_segment: es-esxi01}
+        - {lag: lag-vsw-esxi01-prod-uplink}
+      access_ports:
+        - {interface: port-vfw-a1-port1}
+        - {interface: port-vfw-a2-port1}
+    # tenant-a のアプリのセグメント。ゲートウェイは FW の VRRP。L2VNI 10110 で 2 つのラックにまたがる
+    - id: vlan-110
+      vlan_id: 110
+      name: tenant-a-app
+      trunk_ports:
+        - {ethernet_segment: es-esxi01}
+        - {ethernet_segment: es-esxi02}
+        - {ethernet_segment: es-esxi03}
+        - {lag: lag-vsw-esxi01-prod-uplink}
+        - {lag: lag-vsw-esxi02-prod-uplink}
+        - {lag: lag-vsw-esxi03-prod-uplink}
+      access_ports:
+        - {interface: port-vfw-a1-port2}
+        - {interface: port-vfw-a2-port2}
+        - {interface: port-app-a1-eth0}
+        - {interface: port-app-a2-eth0}
+        - {ethernet_segment: es-bm-a1}
+    # tenant-b のセグメント。ゲートウェイは leaf の anycast gateway。L2VNI 10200 で 2 つのラックにまたがる
+    - id: vlan-200
+      vlan_id: 200
+      name: tenant-b-app
+      trunk_ports:
+        - {ethernet_segment: es-esxi02}
+        - {ethernet_segment: es-esxi03}
+        - {lag: lag-vsw-esxi02-prod-uplink}
+        - {lag: lag-vsw-esxi03-prod-uplink}
+      access_ports:
+        - {interface: port-app-b1-eth0}
+        - {interface: port-app-b2-eth0}
+        - {interface: leaf4-swp2}
+
+  vteps:
+    # leaf の組ごとに 1 つの VTEP を共有する (anycast VTEP)。共有するのでアドレスは必須
+    - {id: vtep-leaf1-leaf2, sources: [leaf1-lo, leaf2-lo], address: 10.0.255.12/32}
+    - {id: vtep-leaf3-leaf4, sources: [leaf3-lo, leaf4-lo], address: 10.0.255.34/32}
+
+  vxlans:
+    - {id: vni-10110, type: l2vni, vni: 10110, vlans: [vlan-110], vteps: [vtep-leaf1-leaf2, vtep-leaf3-leaf4]}
+    - {id: vni-10200, type: l2vni, vni: 10200, vlans: [vlan-200], vteps: [vtep-leaf1-leaf2, vtep-leaf3-leaf4]}
+    - {id: vni-50001, type: l3vni, vni: 50001, vrf: vrf-tenant-a, irb_mode: symmetric}
+    - {id: vni-50002, type: l3vni, vni: 50002, vrf: vrf-tenant-b, irb_mode: symmetric}
+
+  subinterfaces:
+    # leaf ↔ border の VRF-lite。物理リンク 1 本の上に VRF ごとのサブ IF
+    - {id: subif-leaf3-swp10-901, attaches_to: {interface: leaf3-swp10}, vlan_id: 901, name: swp10.901}
+    - {id: subif-leaf3-swp10-902, attaches_to: {interface: leaf3-swp10}, vlan_id: 902, name: swp10.902}
+    - {id: subif-leaf3-swp10-903, attaches_to: {interface: leaf3-swp10}, vlan_id: 903, name: swp10.903}
+    - {id: subif-border1-ge-0-0-0-901, attaches_to: {interface: border1-ge-0-0-0}, vlan_id: 901, name: ge-0/0/0.901}
+    - {id: subif-border1-ge-0-0-0-902, attaches_to: {interface: border1-ge-0-0-0}, vlan_id: 902, name: ge-0/0/0.902}
+    - {id: subif-border1-ge-0-0-0-903, attaches_to: {interface: border1-ge-0-0-0}, vlan_id: 903, name: ge-0/0/0.903}
+    - {id: subif-leaf4-swp10-901, attaches_to: {interface: leaf4-swp10}, vlan_id: 901, name: swp10.901}
+    - {id: subif-leaf4-swp10-902, attaches_to: {interface: leaf4-swp10}, vlan_id: 902, name: swp10.902}
+    - {id: subif-leaf4-swp10-903, attaches_to: {interface: leaf4-swp10}, vlan_id: 903, name: swp10.903}
+    - {id: subif-border2-ge-0-0-0-901, attaches_to: {interface: border2-ge-0-0-0}, vlan_id: 901, name: ge-0/0/0.901}
+    - {id: subif-border2-ge-0-0-0-902, attaches_to: {interface: border2-ge-0-0-0}, vlan_id: 902, name: ge-0/0/0.902}
+    - {id: subif-border2-ge-0-0-0-903, attaches_to: {interface: border2-ge-0-0-0}, vlan_id: 903, name: ge-0/0/0.903}
+
+layer3:
+  vrfs:
+    - id: vrf-tenant-a
+      l3vni: vni-50001
+      route_targets: {import: ["65000:50001"], export: ["65000:50001"]}
+    - id: vrf-tenant-b
+      l3vni: vni-50002
+      route_targets: {import: ["65000:50002"], export: ["65000:50002"]}
+
+  interfaces:
+    # ── ループバック (BGP の router-id と VTEP の source) ──
+    - {id: spine1-lo, node: spine1, name: lo, ip: 10.0.0.1/32}
+    - {id: spine2-lo, node: spine2, name: lo, ip: 10.0.0.2/32}
+    - {id: leaf1-lo, node: leaf1, name: lo, ip: 10.0.0.11/32}
+    - {id: leaf2-lo, node: leaf2, name: lo, ip: 10.0.0.12/32}
+    - {id: leaf3-lo, node: leaf3, name: lo, ip: 10.0.0.13/32}
+    - {id: leaf4-lo, node: leaf4, name: lo, ip: 10.0.0.14/32}
+
+    # ── spine ↔ leaf の /31 ──
+    - {id: spine1-swp1-l3, node: spine1, name: swp1, attaches_to: {interface: spine1-swp1}, ip: 10.1.1.0/31}
+    - {id: spine1-swp2-l3, node: spine1, name: swp2, attaches_to: {interface: spine1-swp2}, ip: 10.1.1.2/31}
+    - {id: spine1-swp3-l3, node: spine1, name: swp3, attaches_to: {interface: spine1-swp3}, ip: 10.1.1.4/31}
+    - {id: spine1-swp4-l3, node: spine1, name: swp4, attaches_to: {interface: spine1-swp4}, ip: 10.1.1.6/31}
+    - {id: spine2-swp1-l3, node: spine2, name: swp1, attaches_to: {interface: spine2-swp1}, ip: 10.1.2.0/31}
+    - {id: spine2-swp2-l3, node: spine2, name: swp2, attaches_to: {interface: spine2-swp2}, ip: 10.1.2.2/31}
+    - {id: spine2-swp3-l3, node: spine2, name: swp3, attaches_to: {interface: spine2-swp3}, ip: 10.1.2.4/31}
+    - {id: spine2-swp4-l3, node: spine2, name: swp4, attaches_to: {interface: spine2-swp4}, ip: 10.1.2.6/31}
+    - {id: leaf1-swp51-l3, node: leaf1, name: swp51, attaches_to: {interface: leaf1-swp51}, ip: 10.1.1.1/31}
+    - {id: leaf2-swp51-l3, node: leaf2, name: swp51, attaches_to: {interface: leaf2-swp51}, ip: 10.1.1.3/31}
+    - {id: leaf3-swp51-l3, node: leaf3, name: swp51, attaches_to: {interface: leaf3-swp51}, ip: 10.1.1.5/31}
+    - {id: leaf4-swp51-l3, node: leaf4, name: swp51, attaches_to: {interface: leaf4-swp51}, ip: 10.1.1.7/31}
+    - {id: leaf1-swp52-l3, node: leaf1, name: swp52, attaches_to: {interface: leaf1-swp52}, ip: 10.1.2.1/31}
+    - {id: leaf2-swp52-l3, node: leaf2, name: swp52, attaches_to: {interface: leaf2-swp52}, ip: 10.1.2.3/31}
+    - {id: leaf3-swp52-l3, node: leaf3, name: swp52, attaches_to: {interface: leaf3-swp52}, ip: 10.1.2.5/31}
+    - {id: leaf4-swp52-l3, node: leaf4, name: swp52, attaches_to: {interface: leaf4-swp52}, ip: 10.1.2.7/31}
+
+    # ── leaf の SVI ──
+    - {id: leaf1-vlan10, node: leaf1, name: vlan10, attaches_to: {vlan: vlan-10}, ip: 10.10.0.1/24, gateway_redundancy: [{mode: anycast_gateway}]}
+    - {id: leaf2-vlan10, node: leaf2, name: vlan10, attaches_to: {vlan: vlan-10}, ip: 10.10.0.1/24, gateway_redundancy: [{mode: anycast_gateway}]}
+    - {id: leaf1-vlan100, node: leaf1, name: vlan100, attaches_to: {vlan: vlan-100}, ip: 10.100.0.2/29, vrf: vrf-tenant-a}
+    - {id: leaf2-vlan100, node: leaf2, name: vlan100, attaches_to: {vlan: vlan-100}, ip: 10.100.0.3/29, vrf: vrf-tenant-a}
+    - {id: leaf1-vlan200, node: leaf1, name: vlan200, attaches_to: {vlan: vlan-200}, ip: 10.200.0.1/24, vrf: vrf-tenant-b, gateway_redundancy: [{mode: anycast_gateway}]}
+    - {id: leaf2-vlan200, node: leaf2, name: vlan200, attaches_to: {vlan: vlan-200}, ip: 10.200.0.1/24, vrf: vrf-tenant-b, gateway_redundancy: [{mode: anycast_gateway}]}
+    - {id: leaf3-vlan200, node: leaf3, name: vlan200, attaches_to: {vlan: vlan-200}, ip: 10.200.0.1/24, vrf: vrf-tenant-b, gateway_redundancy: [{mode: anycast_gateway}]}
+    - {id: leaf4-vlan200, node: leaf4, name: vlan200, attaches_to: {vlan: vlan-200}, ip: 10.200.0.1/24, vrf: vrf-tenant-b, gateway_redundancy: [{mode: anycast_gateway}]}
+
+    # ── leaf ↔ border の VRF-lite ──
+    - {id: leaf3-swp10-901, node: leaf3, name: swp10.901, attaches_to: {subinterface: subif-leaf3-swp10-901}, ip: 10.255.1.0/31}
+    - {id: leaf3-swp10-902, node: leaf3, name: swp10.902, attaches_to: {subinterface: subif-leaf3-swp10-902}, ip: 10.255.1.2/31, vrf: vrf-tenant-a}
+    - {id: leaf3-swp10-903, node: leaf3, name: swp10.903, attaches_to: {subinterface: subif-leaf3-swp10-903}, ip: 10.255.1.4/31, vrf: vrf-tenant-b}
+    - {id: border1-ge-0-0-0-901, node: border1, name: ge-0/0/0.901, attaches_to: {subinterface: subif-border1-ge-0-0-0-901}, ip: 10.255.1.1/31}
+    - {id: border1-ge-0-0-0-902, node: border1, name: ge-0/0/0.902, attaches_to: {subinterface: subif-border1-ge-0-0-0-902}, ip: 10.255.1.3/31, vrf: vrf-tenant-a}
+    - {id: border1-ge-0-0-0-903, node: border1, name: ge-0/0/0.903, attaches_to: {subinterface: subif-border1-ge-0-0-0-903}, ip: 10.255.1.5/31, vrf: vrf-tenant-b}
+    - {id: leaf4-swp10-901, node: leaf4, name: swp10.901, attaches_to: {subinterface: subif-leaf4-swp10-901}, ip: 10.255.2.0/31}
+    - {id: leaf4-swp10-902, node: leaf4, name: swp10.902, attaches_to: {subinterface: subif-leaf4-swp10-902}, ip: 10.255.2.2/31, vrf: vrf-tenant-a}
+    - {id: leaf4-swp10-903, node: leaf4, name: swp10.903, attaches_to: {subinterface: subif-leaf4-swp10-903}, ip: 10.255.2.4/31, vrf: vrf-tenant-b}
+    - {id: border2-ge-0-0-0-901, node: border2, name: ge-0/0/0.901, attaches_to: {subinterface: subif-border2-ge-0-0-0-901}, ip: 10.255.2.1/31}
+    - {id: border2-ge-0-0-0-902, node: border2, name: ge-0/0/0.902, attaches_to: {subinterface: subif-border2-ge-0-0-0-902}, ip: 10.255.2.3/31, vrf: vrf-tenant-a}
+    - {id: border2-ge-0-0-0-903, node: border2, name: ge-0/0/0.903, attaches_to: {subinterface: subif-border2-ge-0-0-0-903}, ip: 10.255.2.5/31, vrf: vrf-tenant-b}
+
+    # ── border のインターネット側 ──
+    - {id: border1-ge-0-0-1-l3, node: border1, name: ge-0/0/1, attaches_to: {interface: border1-ge-0-0-1}, ip: 198.51.100.2/30}
+    - {id: border2-ge-0-0-1-l3, node: border2, name: ge-0/0/1, attaches_to: {interface: border2-ge-0-0-1}, ip: 198.51.100.6/30}
+
+    # ── ESXi の vmk0 ──
+    - {id: esxi-01-vmk0-l3, node: esxi-01, name: vmk0, attaches_to: {interface: esxi-01-vmk0}, ip: 10.10.0.11/24}
+    - {id: esxi-02-vmk0-l3, node: esxi-02, name: vmk0, attaches_to: {interface: esxi-02-vmk0}, ip: 10.10.0.12/24}
+    - {id: esxi-03-vmk0-l3, node: esxi-03, name: vmk0, attaches_to: {interface: esxi-03-vmk0}, ip: 10.10.0.13/24}
+
+    # ── tenant-a の FW (VRRP の組。どちらも esxi-01 の上) ──
+    - {id: vfw-a1-port1-l3, node: vfw-a1, name: port1, attaches_to: {interface: vfw-a1-port1}, ip: 10.100.0.4/29, vrf: vrf-tenant-a}
+    - {id: vfw-a2-port1-l3, node: vfw-a2, name: port1, attaches_to: {interface: vfw-a2-port1}, ip: 10.100.0.5/29, vrf: vrf-tenant-a}
+    - id: vfw-a1-port2-l3
+      node: vfw-a1
+      name: port2
+      attaches_to: {interface: vfw-a1-port2}
+      ip: 10.110.0.2/24
+      vrf: vrf-tenant-a
+      gateway_redundancy: [{mode: vrrp, group_id: 110, vip: 10.110.0.1, priority: 110}]
+    - id: vfw-a2-port2-l3
+      node: vfw-a2
+      name: port2
+      attaches_to: {interface: vfw-a2-port2}
+      ip: 10.110.0.3/24
+      vrf: vrf-tenant-a
+      gateway_redundancy: [{mode: vrrp, group_id: 110, vip: 10.110.0.1, priority: 100}]
+
+    # ── サーバー ──
+    - {id: app-a1-eth0-l3, node: app-a1, name: eth0, attaches_to: {interface: app-a1-eth0}, ip: 10.110.0.11/24}
+    - {id: app-a2-eth0-l3, node: app-a2, name: eth0, attaches_to: {interface: app-a2-eth0}, ip: 10.110.0.12/24}
+    - {id: app-b1-eth0-l3, node: app-b1, name: eth0, attaches_to: {interface: app-b1-eth0}, ip: 10.200.0.11/24}
+    - {id: app-b2-eth0-l3, node: app-b2, name: eth0, attaches_to: {interface: app-b2-eth0}, ip: 10.200.0.12/24}
+    - {id: bm-a1-bond0-l3, node: bm-a1, name: bond0, attaches_to: {lag: lag-bm-a1-bond0}, ip: 10.110.0.21/24}
+    - {id: bm-b1-eth0-l3, node: bm-b1, name: eth0, attaches_to: {interface: bm-b1-eth0}, ip: 10.200.0.21/24}
+
+control_plane:
+  bgp:
+    # MLAG の組は同じ AS
+    - id: bgp-default
+      nodes:
+        - {node: spine1, local_as: 65000}
+        - {node: spine2, local_as: 65000}
+        - {node: leaf1, local_as: 65001}
+        - {node: leaf2, local_as: 65001}
+        - {node: leaf3, local_as: 65002}
+        - {node: leaf4, local_as: 65002}
+        - {node: border1, local_as: 65100}
+        - {node: border2, local_as: 65100}
+    - id: bgp-tenant-a
+      vrf: vrf-tenant-a
+      nodes:
+        - {node: leaf1, local_as: 65001}
+        - {node: leaf2, local_as: 65001}
+        - {node: leaf3, local_as: 65002}
+        - {node: leaf4, local_as: 65002}
+        - {node: border1, local_as: 65100}
+        - {node: border2, local_as: 65100}
+        - {node: vfw-a1, local_as: 65010}
+        - {node: vfw-a2, local_as: 65010}
+    - id: bgp-tenant-b
+      vrf: vrf-tenant-b
+      nodes:
+        - {node: leaf1, local_as: 65001}
+        - {node: leaf2, local_as: 65001}
+        - {node: leaf3, local_as: 65002}
+        - {node: leaf4, local_as: 65002}
+        - {node: border1, local_as: 65100}
+        - {node: border2, local_as: 65100}
+
+  routing_neighbors:
+    # ── spine ↔ leaf: 1 本の eBGP で underlay の経路と EVPN を運ぶ ──
+    - {id: bgp-peer-spine1-leaf1, type: bgp, instance: bgp-default, from: {node: spine1, update_source: spine1-swp1-l3}, to: {node: leaf1, update_source: leaf1-swp51-l3}, address_families: [ipv4_unicast, l2vpn_evpn]}
+    - {id: bgp-peer-spine1-leaf2, type: bgp, instance: bgp-default, from: {node: spine1, update_source: spine1-swp2-l3}, to: {node: leaf2, update_source: leaf2-swp51-l3}, address_families: [ipv4_unicast, l2vpn_evpn]}
+    - {id: bgp-peer-spine1-leaf3, type: bgp, instance: bgp-default, from: {node: spine1, update_source: spine1-swp3-l3}, to: {node: leaf3, update_source: leaf3-swp51-l3}, address_families: [ipv4_unicast, l2vpn_evpn]}
+    - {id: bgp-peer-spine1-leaf4, type: bgp, instance: bgp-default, from: {node: spine1, update_source: spine1-swp4-l3}, to: {node: leaf4, update_source: leaf4-swp51-l3}, address_families: [ipv4_unicast, l2vpn_evpn]}
+    - {id: bgp-peer-spine2-leaf1, type: bgp, instance: bgp-default, from: {node: spine2, update_source: spine2-swp1-l3}, to: {node: leaf1, update_source: leaf1-swp52-l3}, address_families: [ipv4_unicast, l2vpn_evpn]}
+    - {id: bgp-peer-spine2-leaf2, type: bgp, instance: bgp-default, from: {node: spine2, update_source: spine2-swp2-l3}, to: {node: leaf2, update_source: leaf2-swp52-l3}, address_families: [ipv4_unicast, l2vpn_evpn]}
+    - {id: bgp-peer-spine2-leaf3, type: bgp, instance: bgp-default, from: {node: spine2, update_source: spine2-swp3-l3}, to: {node: leaf3, update_source: leaf3-swp52-l3}, address_families: [ipv4_unicast, l2vpn_evpn]}
+    - {id: bgp-peer-spine2-leaf4, type: bgp, instance: bgp-default, from: {node: spine2, update_source: spine2-swp4-l3}, to: {node: leaf4, update_source: leaf4-swp52-l3}, address_families: [ipv4_unicast, l2vpn_evpn]}
+
+    # ── leaf ↔ border: VRF ごとに 1 本 (物理リンクは 1 本) ──
+    - {id: bgp-peer-leaf3-border1, type: bgp, instance: bgp-default, from: {node: leaf3, update_source: leaf3-swp10-901}, to: {node: border1, update_source: border1-ge-0-0-0-901}, address_families: [ipv4_unicast]}
+    - {id: bgp-peer-leaf3-border1-tenant-a, type: bgp, instance: bgp-tenant-a, from: {node: leaf3, update_source: leaf3-swp10-902}, to: {node: border1, update_source: border1-ge-0-0-0-902}, address_families: [ipv4_unicast]}
+    - {id: bgp-peer-leaf3-border1-tenant-b, type: bgp, instance: bgp-tenant-b, from: {node: leaf3, update_source: leaf3-swp10-903}, to: {node: border1, update_source: border1-ge-0-0-0-903}, address_families: [ipv4_unicast]}
+    - {id: bgp-peer-leaf4-border2, type: bgp, instance: bgp-default, from: {node: leaf4, update_source: leaf4-swp10-901}, to: {node: border2, update_source: border2-ge-0-0-0-901}, address_families: [ipv4_unicast]}
+    - {id: bgp-peer-leaf4-border2-tenant-a, type: bgp, instance: bgp-tenant-a, from: {node: leaf4, update_source: leaf4-swp10-902}, to: {node: border2, update_source: border2-ge-0-0-0-902}, address_families: [ipv4_unicast]}
+    - {id: bgp-peer-leaf4-border2-tenant-b, type: bgp, instance: bgp-tenant-b, from: {node: leaf4, update_source: leaf4-swp10-903}, to: {node: border2, update_source: border2-ge-0-0-0-903}, address_families: [ipv4_unicast]}
+
+    # ── FW ↔ leaf (tenant-a。FW 2 台がそれぞれ leaf1 / leaf2 と張る) ──
+    - {id: bgp-peer-vfw-a1-leaf1, type: bgp, instance: bgp-tenant-a, from: {node: vfw-a1, update_source: vfw-a1-port1-l3}, to: {node: leaf1, update_source: leaf1-vlan100}, address_families: [ipv4_unicast]}
+    - {id: bgp-peer-vfw-a1-leaf2, type: bgp, instance: bgp-tenant-a, from: {node: vfw-a1, update_source: vfw-a1-port1-l3}, to: {node: leaf2, update_source: leaf2-vlan100}, address_families: [ipv4_unicast]}
+    - {id: bgp-peer-vfw-a2-leaf1, type: bgp, instance: bgp-tenant-a, from: {node: vfw-a2, update_source: vfw-a2-port1-l3}, to: {node: leaf1, update_source: leaf1-vlan100}, address_families: [ipv4_unicast]}
+    - {id: bgp-peer-vfw-a2-leaf2, type: bgp, instance: bgp-tenant-a, from: {node: vfw-a2, update_source: vfw-a2-port1-l3}, to: {node: leaf2, update_source: leaf2-vlan100}, address_families: [ipv4_unicast]}
+
+    # ── border ↔ ISP (相手はトポロジー外) ──
+    - {id: bgp-peer-border1-isp, type: bgp, instance: bgp-default, from: {node: border1, update_source: border1-ge-0-0-1-l3}, to: {address: 198.51.100.1, local_as: 64500}, address_families: [ipv4_unicast]}
+    - {id: bgp-peer-border2-isp, type: bgp, instance: bgp-default, from: {node: border2, update_source: border2-ge-0-0-1-l3}, to: {address: 198.51.100.5, local_as: 64500}, address_families: [ipv4_unicast]}
