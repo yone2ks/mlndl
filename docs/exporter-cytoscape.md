@@ -119,11 +119,11 @@ YAML に `description` があれば、人が読む補足としてそのまま出
 ## エッジ
 
 エッジの `source` / `target` は Cytoscape.js が必須にしているキーで、**向きの意味はない** ([ADR-0006](decisions/0006-endpoints.md))。
-`link` では YAML の `endpoints[0]` が `source`、`endpoints[1]` が `target` で、`source_if` / `target_if` / `source_lag` / `target_lag` も同じ順である。
+`link` では YAML の `endpoints[0]` が `source`、`endpoints[1]` が `target` で、`source_if` / `target_if` / `source_interface` / `target_interface` / `source_lag` / `target_lag` も同じ順である。
 
 | `type` | 規範 | 内容 |
 |---|---|---|
-| `link` | ○ | L1 リンク。`source` / `target` は L1 ノード、`source_if` / `target_if` は L1 IF の name。`link_speed` / `link_role` / `source_lag` / `target_lag` (その端の L1 IF がメンバーの LAG。LAG は機器 1 台なので、両端が別々の LAG のメンバーになりうる) / `lag_id` (どちらかの端の LAG。両端にあれば source 側) / `ethernet_segment` (端の L1 IF が脚の Ethernet Segment)。`lag_type` は ADR-0023 でなくした。仮想の線 (ホストの中の線。ADR-0030) には `link_speed` を書かないのが推奨なので、出ないのがふつう |
+| `link` | ○ | L1 リンク。`source` / `target` は L1 ノード、`source_if` / `target_if` は L1 IF の name、`source_interface` / `target_interface` は L1 IF の id (L3 IF やサブ IF の `attaches_to: {interface:}`・サブ IF の `parent` と突き合わせる)。`link_speed` / `link_role` / `source_lag` / `target_lag` (その端の L1 IF がメンバーの LAG。LAG は機器 1 台なので、両端が別々の LAG のメンバーになりうる) / `lag_id` (どちらかの端の LAG。両端にあれば source 側) / `ethernet_segment` (端の L1 IF が脚の Ethernet Segment)。`lag_type` は ADR-0023 でなくした。仮想の線 (ホストの中の線。ADR-0030) には `link_speed` を書かないのが推奨なので、出ないのがふつう |
 | `lag_bundle` | ○ | LAG のメンバーリンクを束ねたもの。`lag_id`、`member_count`、脚なら `ethernet_segment` |
 | `attaches_to` | ○ | L1 ノードの `attaches_to` (ノードがどこで動くか。ADR-0001)。`source` / `target` だけ |
 | `vlan_member` | ○ | VLAN → ポートのあるノード。`vlan_id`、`tagged_on` / `untagged_on` はポートの name か LAG の id (Ethernet Segment のポートは、そのノードの脚の LAG の id か L1 IF の name に開く)。`endpoints` は下の「VLAN の端点」 |
