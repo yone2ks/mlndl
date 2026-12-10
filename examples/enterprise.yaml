@@ -1,0 +1,375 @@
+# 企業網: 本社のキャンパスと 3 つの拠点、事業者網、クラウド (ndl-viz のデモ「企業網」)
+#
+# 構成:
+#   東京 (本社)   キャンパスの 3 層 (core / distribution / access) と WAN のルーター 2 台。OSPF area 0
+#   大阪 (支社)   ルーター 2 台とスイッチ。LAN のゲートウェイはルーターの VRRP
+#   名古屋 (支社) ルーターとスイッチ。本社の office の VLAN を広域イーサで延ばしている
+#   福岡 (営業所) ルーター 1 台
+#   AWS          Direct Connect (private VIF)
+#
+# 回線 (ADR-0017 の書き方):
+#   東京 - 大阪              専用線 2 本 (事業者別)。2 点間の回線は L1Link
+#   東京・大阪・名古屋・福岡   IP-VPN。事業者網は role: provider-network の箱。PE はトポロジー外の相手
+#   東京 - 名古屋            広域イーサ。箱の中の転送は layer2.bridges (ADR-0018)
+#   東京・福岡               インターネット + GRE (インターネット VPN)。トンネルの上の BGP は update_source にトンネル IF
+#   東京 - AWS               Direct Connect
+#   回線 ID や契約帯域は description に書く (ADR-0017 D4)
+#
+# 層をまたいで読むところ:
+#   (1) 本社の distribution の VRRP は VLAN ごとに主を入れ替える (office は dist1、voice は dist2)
+#   (2) 名古屋の office は本社と同じセグメント (VLAN 110 を広域イーサで延ばす)。ゲートウェイは本社の distribution なので、
+#       名古屋の端末の通信は広域イーサを渡って本社で折り返す。名古屋のルーターも同じセグメントにいる
+#   (3) 東京 - 大阪の専用線は 2 本だが、BGP は別のルーターの組で張る。片方の事業者が止まっても、もう一方の組が残る
+
+ndl_version: "1.0"
+
+meta:
+  name: enterprise
+  description: Head-office campus (core / distribution / access) and three branches over leased lines, IP-VPN, wide-area Ethernet, Internet VPN and AWS Direct Connect
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    # ── 東京 (本社) ──
+    - {id: tokyo-rtr1,  name: Tokyo-RTR-1,  role: border,       implementation: physical, device_type: cisco_ios_xe, labels: {site: tokyo}}
+    - {id: tokyo-rtr2,  name: Tokyo-RTR-2,  role: border,       implementation: physical, device_type: cisco_ios_xe, labels: {site: tokyo}}
+    - {id: tokyo-core1, name: Tokyo-Core-1, role: core,         implementation: physical, device_type: cisco_ios_xe, labels: {site: tokyo}}
+    - {id: tokyo-core2, name: Tokyo-Core-2, role: core,         implementation: physical, device_type: cisco_ios_xe, labels: {site: tokyo}}
+    - {id: tokyo-dist1, name: Tokyo-Dist-1, role: distribution, implementation: physical, device_type: cisco_ios_xe, labels: {site: tokyo}}
+    - {id: tokyo-dist2, name: Tokyo-Dist-2, role: distribution, implementation: physical, device_type: cisco_ios_xe, labels: {site: tokyo}}
+    - {id: tokyo-acc1,  name: Tokyo-Acc-1F, role: access,       implementation: physical, device_type: cisco_ios_xe, labels: {site: tokyo}}
+    - {id: tokyo-acc2,  name: Tokyo-Acc-2F, role: access,       implementation: physical, device_type: cisco_ios_xe, labels: {site: tokyo}}
+    - {id: tokyo-acc3,  name: Tokyo-Acc-3F, role: access,       implementation: physical, device_type: cisco_ios_xe, labels: {site: tokyo}}
+    # ── 大阪 (支社) ──
+    - {id: osaka-rtr1, name: Osaka-RTR-1, role: border, implementation: physical, device_type: cisco_ios_xe, labels: {site: osaka}}
+    - {id: osaka-rtr2, name: Osaka-RTR-2, role: border, implementation: physical, device_type: cisco_ios_xe, labels: {site: osaka}}
+    - {id: osaka-sw,   name: Osaka-SW,    role: access, implementation: physical, device_type: cisco_ios_xe, labels: {site: osaka}}
+    # ── 名古屋 (支社) ──
+    - {id: nagoya-rtr, name: Nagoya-RTR, role: border, implementation: physical, device_type: cisco_ios_xe, labels: {site: nagoya}}
+    - {id: nagoya-sw,  name: Nagoya-SW,  role: access, implementation: physical, device_type: cisco_ios_xe, labels: {site: nagoya}}
+    # ── 福岡 (営業所) ──
+    - {id: fukuoka-rtr, name: Fukuoka-RTR, role: border, implementation: physical, device_type: cisco_ios_xe, labels: {site: fukuoka}}
+
+    # ── 事業者網 (箱。site は付けない) ──
+    - {id: net-ntt-ipvpn, name: NTT IP-VPN, role: provider-network, description: "Arcstar Universal One, contract VPN-01, QoS class S"}
+    - {id: net-kddi-wideether, name: KDDI Wide-Area Ethernet, role: provider-network, description: "KDDI Wide-Area Ethernet, service ID WE-100, max frame 1522 bytes"}
+    - {id: net-iij-internet, name: IIJ Internet, role: provider-network, description: "IIJ business Internet, static IPs on both sites"}
+    - {id: net-aws-dx, name: AWS Direct Connect, role: provider-network, description: "Hosted connection dxcon-ab12cd34 via Equinix TY2, 1 Gbps"}
+
+  interfaces:
+    # ── 東京: WAN のルーター ──
+    - {id: tokyo-rtr1-te0, node: tokyo-rtr1, name: Te0/0/0}
+    - {id: tokyo-rtr1-ge1, node: tokyo-rtr1, name: Gi0/0/1}
+    - {id: tokyo-rtr1-ge2, node: tokyo-rtr1, name: Gi0/0/2}
+    - {id: tokyo-rtr1-ge3, node: tokyo-rtr1, name: Gi0/0/3}
+    - {id: tokyo-rtr2-te0, node: tokyo-rtr2, name: Te0/0/0}
+    - {id: tokyo-rtr2-ge1, node: tokyo-rtr2, name: Gi0/0/1}
+    - {id: tokyo-rtr2-ge2, node: tokyo-rtr2, name: Gi0/0/2}
+    # ── 東京: core ──
+    - {id: tokyo-core1-te1, node: tokyo-core1, name: Te1/0/1}
+    - {id: tokyo-core1-te2, node: tokyo-core1, name: Te1/0/2}
+    - {id: tokyo-core1-te3, node: tokyo-core1, name: Te1/0/3}
+    - {id: tokyo-core1-fo1, node: tokyo-core1, name: Fo1/1/1}
+    - {id: tokyo-core1-fo2, node: tokyo-core1, name: Fo1/1/2}
+    - {id: tokyo-core2-te1, node: tokyo-core2, name: Te1/0/1}
+    - {id: tokyo-core2-te2, node: tokyo-core2, name: Te1/0/2}
+    - {id: tokyo-core2-te3, node: tokyo-core2, name: Te1/0/3}
+    - {id: tokyo-core2-fo1, node: tokyo-core2, name: Fo1/1/1}
+    - {id: tokyo-core2-fo2, node: tokyo-core2, name: Fo1/1/2}
+    # ── 東京: distribution ──
+    - {id: tokyo-dist1-te1, node: tokyo-dist1, name: Te1/0/1}
+    - {id: tokyo-dist1-te2, node: tokyo-dist1, name: Te1/0/2}
+    - {id: tokyo-dist1-te3, node: tokyo-dist1, name: Te1/0/3}
+    - {id: tokyo-dist1-te5, node: tokyo-dist1, name: Te1/0/5}
+    - {id: tokyo-dist1-te6, node: tokyo-dist1, name: Te1/0/6}
+    - {id: tokyo-dist1-te7, node: tokyo-dist1, name: Te1/0/7}
+    - {id: tokyo-dist1-te8, node: tokyo-dist1, name: Te1/0/8}
+    - {id: tokyo-dist2-te1, node: tokyo-dist2, name: Te1/0/1}
+    - {id: tokyo-dist2-te2, node: tokyo-dist2, name: Te1/0/2}
+    - {id: tokyo-dist2-te3, node: tokyo-dist2, name: Te1/0/3}
+    - {id: tokyo-dist2-te5, node: tokyo-dist2, name: Te1/0/5}
+    - {id: tokyo-dist2-te6, node: tokyo-dist2, name: Te1/0/6}
+    - {id: tokyo-dist2-te7, node: tokyo-dist2, name: Te1/0/7}
+    # ── 東京: access (各階)。上りは dist1 と dist2 に 1 本ずつ ──
+    - {id: tokyo-acc1-te1, node: tokyo-acc1, name: Te1/1/1}
+    - {id: tokyo-acc1-te2, node: tokyo-acc1, name: Te1/1/2}
+    - {id: tokyo-acc1-gi1, node: tokyo-acc1, name: Gi1/0/1}
+    - {id: tokyo-acc1-gi2, node: tokyo-acc1, name: Gi1/0/2}
+    - {id: tokyo-acc2-te1, node: tokyo-acc2, name: Te1/1/1}
+    - {id: tokyo-acc2-te2, node: tokyo-acc2, name: Te1/1/2}
+    - {id: tokyo-acc2-gi1, node: tokyo-acc2, name: Gi1/0/1}
+    - {id: tokyo-acc2-gi2, node: tokyo-acc2, name: Gi1/0/2}
+    - {id: tokyo-acc3-te1, node: tokyo-acc3, name: Te1/1/1}
+    - {id: tokyo-acc3-te2, node: tokyo-acc3, name: Te1/1/2}
+    - {id: tokyo-acc3-gi1, node: tokyo-acc3, name: Gi1/0/1}
+    - {id: tokyo-acc3-gi2, node: tokyo-acc3, name: Gi1/0/2}
+    # ── 大阪 ──
+    - {id: osaka-rtr1-ge0, node: osaka-rtr1, name: Gi0/0/0}
+    - {id: osaka-rtr1-ge1, node: osaka-rtr1, name: Gi0/0/1}
+    - {id: osaka-rtr2-ge0, node: osaka-rtr2, name: Gi0/0/0}
+    - {id: osaka-rtr2-ge1, node: osaka-rtr2, name: Gi0/0/1}
+    - {id: osaka-rtr2-ge2, node: osaka-rtr2, name: Gi0/0/2}
+    - {id: osaka-sw-gi1,  node: osaka-sw, name: Gi1/0/1}
+    - {id: osaka-sw-gi49, node: osaka-sw, name: Gi1/0/49}
+    - {id: osaka-sw-gi50, node: osaka-sw, name: Gi1/0/50}
+    # ── 名古屋 ──
+    - {id: nagoya-rtr-ge0, node: nagoya-rtr, name: Gi0/0/0}
+    - {id: nagoya-rtr-ge1, node: nagoya-rtr, name: Gi0/0/1}
+    - {id: nagoya-sw-gi1,  node: nagoya-sw,  name: Gi1/0/1}
+    - {id: nagoya-sw-gi2,  node: nagoya-sw,  name: Gi1/0/2}
+    - {id: nagoya-sw-gi48, node: nagoya-sw,  name: Gi1/0/48}
+    # ── 福岡 ──
+    - {id: fukuoka-rtr-ge0, node: fukuoka-rtr, name: Gi0/0/0}
+    - {id: fukuoka-rtr-ge1, node: fukuoka-rtr, name: Gi0/0/1}
+    # ── 事業者側の接続点。name は接続している拠点名 ──
+    - {id: net-ntt-ipvpn-tokyo,       node: net-ntt-ipvpn,      name: tokyo}
+    - {id: net-ntt-ipvpn-osaka,       node: net-ntt-ipvpn,      name: osaka}
+    - {id: net-ntt-ipvpn-nagoya,      node: net-ntt-ipvpn,      name: nagoya}
+    - {id: net-ntt-ipvpn-fukuoka,     node: net-ntt-ipvpn,      name: fukuoka}
+    - {id: net-kddi-wideether-tokyo,  node: net-kddi-wideether, name: tokyo}
+    - {id: net-kddi-wideether-nagoya, node: net-kddi-wideether, name: nagoya}
+    - {id: net-iij-internet-tokyo,    node: net-iij-internet,   name: tokyo}
+    - {id: net-iij-internet-fukuoka,  node: net-iij-internet,   name: fukuoka}
+    - {id: net-aws-dx-tokyo,          node: net-aws-dx,         name: tokyo}
+
+  links:
+    # ── 東京: キャンパス ──
+    - {id: link-tokyo-rtr1-core1, endpoints: [tokyo-rtr1-te0, tokyo-core1-te1], link_speed: 10G, link_role: uplink}
+    - {id: link-tokyo-rtr2-core2, endpoints: [tokyo-rtr2-te0, tokyo-core2-te1], link_speed: 10G, link_role: uplink}
+    - {id: link-tokyo-core1-core2-1, endpoints: [tokyo-core1-fo1, tokyo-core2-fo1], link_speed: 40G}
+    - {id: link-tokyo-core1-core2-2, endpoints: [tokyo-core1-fo2, tokyo-core2-fo2], link_speed: 40G}
+    - {id: link-tokyo-core1-dist1, endpoints: [tokyo-core1-te2, tokyo-dist1-te1], link_speed: 10G}
+    - {id: link-tokyo-core1-dist2, endpoints: [tokyo-core1-te3, tokyo-dist2-te1], link_speed: 10G}
+    - {id: link-tokyo-core2-dist1, endpoints: [tokyo-core2-te2, tokyo-dist1-te2], link_speed: 10G}
+    - {id: link-tokyo-core2-dist2, endpoints: [tokyo-core2-te3, tokyo-dist2-te2], link_speed: 10G}
+    - {id: link-tokyo-dist1-dist2, endpoints: [tokyo-dist1-te3, tokyo-dist2-te3], link_speed: 10G, link_role: trunk}
+    - {id: link-tokyo-dist1-acc1, endpoints: [tokyo-dist1-te5, tokyo-acc1-te1], link_speed: 10G, link_role: trunk}
+    - {id: link-tokyo-dist1-acc2, endpoints: [tokyo-dist1-te6, tokyo-acc2-te1], link_speed: 10G, link_role: trunk}
+    - {id: link-tokyo-dist1-acc3, endpoints: [tokyo-dist1-te7, tokyo-acc3-te1], link_speed: 10G, link_role: trunk}
+    - {id: link-tokyo-dist2-acc1, endpoints: [tokyo-dist2-te5, tokyo-acc1-te2], link_speed: 10G, link_role: trunk}
+    - {id: link-tokyo-dist2-acc2, endpoints: [tokyo-dist2-te6, tokyo-acc2-te2], link_speed: 10G, link_role: trunk}
+    - {id: link-tokyo-dist2-acc3, endpoints: [tokyo-dist2-te7, tokyo-acc3-te2], link_speed: 10G, link_role: trunk}
+
+    # ── 大阪・名古屋の LAN ──
+    - {id: link-osaka-rtr1-sw, endpoints: [osaka-rtr1-ge0, osaka-sw-gi49], link_speed: 1G}
+    - {id: link-osaka-rtr2-sw, endpoints: [osaka-rtr2-ge0, osaka-sw-gi50], link_speed: 1G}
+    - {id: link-nagoya-rtr-sw, endpoints: [nagoya-rtr-ge1, nagoya-sw-gi1], link_speed: 1G}
+
+    # ── 専用線 (2 点間の回線 = リンク) ──
+    - {id: link-tokyo-osaka-kddi, endpoints: [tokyo-rtr1-ge1, osaka-rtr1-ge1], link_speed: 1G,
+       description: "KDDI leased line, circuit KD-0123-4567, 1 Gbps guaranteed"}
+    - {id: link-tokyo-osaka-ntt, endpoints: [tokyo-rtr2-ge1, osaka-rtr2-ge1], link_speed: 1G,
+       description: "NTT leased line, circuit NT-9876-5432, 1 Gbps guaranteed. Different conduit from the KDDI line"}
+
+    # ── IP-VPN (事業者網への接続 = 箱へのリンク) ──
+    - {id: link-tokyo-ipvpn, endpoints: [tokyo-rtr1-ge2, net-ntt-ipvpn-tokyo], link_speed: 1G, description: "Access line IPVPN-01-T, metro Ethernet, 300 Mbps contracted"}
+    - {id: link-osaka-ipvpn, endpoints: [osaka-rtr2-ge2, net-ntt-ipvpn-osaka], link_speed: 1G, description: "Access line IPVPN-01-O, metro Ethernet, 300 Mbps contracted"}
+    - {id: link-nagoya-ipvpn, endpoints: [nagoya-rtr-ge0, net-ntt-ipvpn-nagoya], link_speed: 1G, description: "Access line IPVPN-01-N, FLET'S, 100 Mbps contracted"}
+    - {id: link-fukuoka-ipvpn, endpoints: [fukuoka-rtr-ge0, net-ntt-ipvpn-fukuoka], link_speed: 1G, description: "Access line IPVPN-01-F, FLET'S, 100 Mbps contracted"}
+
+    # ── 広域イーサ (2 拠点でも箱) ──
+    - {id: link-tokyo-wideether, endpoints: [tokyo-dist1-te8, net-kddi-wideether-tokyo], link_speed: 10G, description: "Access line WE-100-T, 1 Gbps contracted"}
+    - {id: link-nagoya-wideether, endpoints: [nagoya-sw-gi48, net-kddi-wideether-nagoya], link_speed: 1G, description: "Access line WE-100-N, 500 Mbps contracted"}
+
+    # ── インターネット ──
+    - {id: link-tokyo-internet, endpoints: [tokyo-rtr2-ge2, net-iij-internet-tokyo], link_speed: 1G, description: "IIJ access line IJ-T-0001, best effort"}
+    - {id: link-fukuoka-internet, endpoints: [fukuoka-rtr-ge1, net-iij-internet-fukuoka], link_speed: 1G, description: "IIJ access line IJ-F-0002, best effort"}
+
+    # ── 閉域接続 ──
+    - {id: link-tokyo-dx, endpoints: [tokyo-rtr1-ge3, net-aws-dx-tokyo], link_speed: 1G, description: "Cross-connect at Equinix TY2, rack A3 patch 12"}
+
+  lags:
+    # core の間は 40G を 2 本束ねた routed LAG
+    - {id: lag-tokyo-core1-po1, node: tokyo-core1, name: Port-channel1, members: [tokyo-core1-fo1, tokyo-core1-fo2], lacp: {mode: active}}
+    - {id: lag-tokyo-core2-po1, node: tokyo-core2, name: Port-channel1, members: [tokyo-core2-fo1, tokyo-core2-fo2], lacp: {mode: active}}
+
+layer2:
+  bridges:
+    # 広域イーサの箱の中で、東京と名古屋のあいだでフレームを転送する (ADR-0018 D1)。ポートは箱のポートだけ
+    - id: bridge-kddi-wideether
+      name: WE-100
+      ports:
+        - {interface: net-kddi-wideether-tokyo}
+        - {interface: net-kddi-wideether-nagoya}
+
+  vlans:
+    # 本社の office。広域イーサで名古屋まで延ばす (名古屋側のポートも同じ VLAN)
+    - id: vlan-110
+      vlan_id: 110
+      name: office
+      trunk_ports:
+        - {interface: tokyo-dist1-te3}
+        - {interface: tokyo-dist2-te3}
+        - {interface: tokyo-dist1-te5}
+        - {interface: tokyo-dist1-te6}
+        - {interface: tokyo-dist1-te7}
+        - {interface: tokyo-dist2-te5}
+        - {interface: tokyo-dist2-te6}
+        - {interface: tokyo-dist2-te7}
+        - {interface: tokyo-acc1-te1}
+        - {interface: tokyo-acc1-te2}
+        - {interface: tokyo-acc2-te1}
+        - {interface: tokyo-acc2-te2}
+        - {interface: tokyo-acc3-te1}
+        - {interface: tokyo-acc3-te2}
+        - {interface: tokyo-dist1-te8}
+        - {interface: nagoya-sw-gi48}
+      access_ports:
+        - {interface: tokyo-acc1-gi1}
+        - {interface: tokyo-acc2-gi1}
+        - {interface: tokyo-acc3-gi1}
+        - {interface: nagoya-sw-gi1}
+        - {interface: nagoya-sw-gi2}
+    # 本社の voice (本社の中だけ)
+    - id: vlan-120
+      vlan_id: 120
+      name: voice
+      trunk_ports:
+        - {interface: tokyo-dist1-te3}
+        - {interface: tokyo-dist2-te3}
+        - {interface: tokyo-dist1-te5}
+        - {interface: tokyo-dist1-te6}
+        - {interface: tokyo-dist1-te7}
+        - {interface: tokyo-dist2-te5}
+        - {interface: tokyo-dist2-te6}
+        - {interface: tokyo-dist2-te7}
+        - {interface: tokyo-acc1-te1}
+        - {interface: tokyo-acc1-te2}
+        - {interface: tokyo-acc2-te1}
+        - {interface: tokyo-acc2-te2}
+        - {interface: tokyo-acc3-te1}
+        - {interface: tokyo-acc3-te2}
+      access_ports:
+        - {interface: tokyo-acc1-gi2}
+        - {interface: tokyo-acc2-gi2}
+        - {interface: tokyo-acc3-gi2}
+    # 大阪の LAN
+    - id: vlan-210
+      vlan_id: 210
+      name: osaka-office
+      access_ports:
+        - {interface: osaka-sw-gi1}
+        - {interface: osaka-sw-gi49}
+        - {interface: osaka-sw-gi50}
+
+  subinterfaces:
+    # Direct Connect の private VIF。vlan_id は AWS が VIF を作るときに割り当てた 802.1Q タグ
+    - {id: subif-tokyo-rtr1-ge3-101, attaches_to: {interface: tokyo-rtr1-ge3}, vlan_id: 101, name: Gi0/0/3.101}
+
+layer3:
+  interfaces:
+    # ── ループバック ──
+    - {id: tokyo-rtr1-lo,  node: tokyo-rtr1,  name: Loopback0, ip: 10.255.0.1/32}
+    - {id: tokyo-rtr2-lo,  node: tokyo-rtr2,  name: Loopback0, ip: 10.255.0.2/32}
+    - {id: tokyo-core1-lo, node: tokyo-core1, name: Loopback0, ip: 10.255.0.3/32}
+    - {id: tokyo-core2-lo, node: tokyo-core2, name: Loopback0, ip: 10.255.0.4/32}
+    - {id: tokyo-dist1-lo, node: tokyo-dist1, name: Loopback0, ip: 10.255.0.5/32}
+    - {id: tokyo-dist2-lo, node: tokyo-dist2, name: Loopback0, ip: 10.255.0.6/32}
+    - {id: osaka-rtr1-lo,  node: osaka-rtr1,  name: Loopback0, ip: 10.255.0.11/32}
+    - {id: osaka-rtr2-lo,  node: osaka-rtr2,  name: Loopback0, ip: 10.255.0.12/32}
+
+    # ── 東京: キャンパスの routed リンク (OSPF area 0) ──
+    - {id: tokyo-rtr1-te0-l3,  node: tokyo-rtr1,  name: Te0/0/0, attaches_to: {interface: tokyo-rtr1-te0},  ip: 10.0.1.1/30}
+    - {id: tokyo-core1-te1-l3, node: tokyo-core1, name: Te1/0/1, attaches_to: {interface: tokyo-core1-te1}, ip: 10.0.1.2/30}
+    - {id: tokyo-rtr2-te0-l3,  node: tokyo-rtr2,  name: Te0/0/0, attaches_to: {interface: tokyo-rtr2-te0},  ip: 10.0.1.5/30}
+    - {id: tokyo-core2-te1-l3, node: tokyo-core2, name: Te1/0/1, attaches_to: {interface: tokyo-core2-te1}, ip: 10.0.1.6/30}
+    - {id: tokyo-core1-po1-l3, node: tokyo-core1, name: Port-channel1, attaches_to: {lag: lag-tokyo-core1-po1}, ip: 10.0.1.9/30}
+    - {id: tokyo-core2-po1-l3, node: tokyo-core2, name: Port-channel1, attaches_to: {lag: lag-tokyo-core2-po1}, ip: 10.0.1.10/30}
+    - {id: tokyo-core1-te2-l3, node: tokyo-core1, name: Te1/0/2, attaches_to: {interface: tokyo-core1-te2}, ip: 10.0.1.13/30}
+    - {id: tokyo-dist1-te1-l3, node: tokyo-dist1, name: Te1/0/1, attaches_to: {interface: tokyo-dist1-te1}, ip: 10.0.1.14/30}
+    - {id: tokyo-core1-te3-l3, node: tokyo-core1, name: Te1/0/3, attaches_to: {interface: tokyo-core1-te3}, ip: 10.0.1.17/30}
+    - {id: tokyo-dist2-te1-l3, node: tokyo-dist2, name: Te1/0/1, attaches_to: {interface: tokyo-dist2-te1}, ip: 10.0.1.18/30}
+    - {id: tokyo-core2-te2-l3, node: tokyo-core2, name: Te1/0/2, attaches_to: {interface: tokyo-core2-te2}, ip: 10.0.1.21/30}
+    - {id: tokyo-dist1-te2-l3, node: tokyo-dist1, name: Te1/0/2, attaches_to: {interface: tokyo-dist1-te2}, ip: 10.0.1.22/30}
+    - {id: tokyo-core2-te3-l3, node: tokyo-core2, name: Te1/0/3, attaches_to: {interface: tokyo-core2-te3}, ip: 10.0.1.25/30}
+    - {id: tokyo-dist2-te2-l3, node: tokyo-dist2, name: Te1/0/2, attaches_to: {interface: tokyo-dist2-te2}, ip: 10.0.1.26/30}
+
+    # ── 東京: distribution の SVI。VRRP の主を VLAN ごとに入れ替える ──
+    - {id: tokyo-dist1-vlan110, node: tokyo-dist1, name: Vlan110, attaches_to: {vlan: vlan-110}, ip: 10.110.0.2/24,
+       gateway_redundancy: [{mode: vrrp, group_id: 110, vip: 10.110.0.1, priority: 110}]}
+    - {id: tokyo-dist2-vlan110, node: tokyo-dist2, name: Vlan110, attaches_to: {vlan: vlan-110}, ip: 10.110.0.3/24,
+       gateway_redundancy: [{mode: vrrp, group_id: 110, vip: 10.110.0.1, priority: 100}]}
+    - {id: tokyo-dist1-vlan120, node: tokyo-dist1, name: Vlan120, attaches_to: {vlan: vlan-120}, ip: 10.120.0.2/24,
+       gateway_redundancy: [{mode: vrrp, group_id: 120, vip: 10.120.0.1, priority: 100}]}
+    - {id: tokyo-dist2-vlan120, node: tokyo-dist2, name: Vlan120, attaches_to: {vlan: vlan-120}, ip: 10.120.0.3/24,
+       gateway_redundancy: [{mode: vrrp, group_id: 120, vip: 10.120.0.1, priority: 110}]}
+
+    # ── 専用線 ──
+    - {id: tokyo-rtr1-ge1-l3, node: tokyo-rtr1, name: Gi0/0/1, attaches_to: {interface: tokyo-rtr1-ge1}, ip: 10.0.0.1/30}
+    - {id: osaka-rtr1-ge1-l3, node: osaka-rtr1, name: Gi0/0/1, attaches_to: {interface: osaka-rtr1-ge1}, ip: 10.0.0.2/30}
+    - {id: tokyo-rtr2-ge1-l3, node: tokyo-rtr2, name: Gi0/0/1, attaches_to: {interface: tokyo-rtr2-ge1}, ip: 10.0.0.5/30}
+    - {id: osaka-rtr2-ge1-l3, node: osaka-rtr2, name: Gi0/0/1, attaches_to: {interface: osaka-rtr2-ge1}, ip: 10.0.0.6/30}
+
+    # ── 大阪の LAN (ルーターの VRRP) ──
+    - {id: osaka-rtr1-ge0-l3, node: osaka-rtr1, name: Gi0/0/0, attaches_to: {interface: osaka-rtr1-ge0}, ip: 10.210.0.2/24,
+       gateway_redundancy: [{mode: vrrp, group_id: 210, vip: 10.210.0.1, priority: 110}]}
+    - {id: osaka-rtr2-ge0-l3, node: osaka-rtr2, name: Gi0/0/0, attaches_to: {interface: osaka-rtr2-ge0}, ip: 10.210.0.3/24,
+       gateway_redundancy: [{mode: vrrp, group_id: 210, vip: 10.210.0.1, priority: 100}]}
+
+    # ── 名古屋のルーターの LAN 側 (本社の office と同じセグメント) ──
+    - {id: nagoya-rtr-ge1-l3, node: nagoya-rtr, name: Gi0/0/1, attaches_to: {interface: nagoya-rtr-ge1}, ip: 10.110.0.250/24}
+
+    # ── IP-VPN (CE 側) ──
+    - {id: tokyo-rtr1-ge2-l3,  node: tokyo-rtr1,  name: Gi0/0/2, attaches_to: {interface: tokyo-rtr1-ge2},  ip: 100.64.0.2/30}
+    - {id: osaka-rtr2-ge2-l3,  node: osaka-rtr2,  name: Gi0/0/2, attaches_to: {interface: osaka-rtr2-ge2},  ip: 100.64.0.6/30}
+    - {id: nagoya-rtr-ge0-l3,  node: nagoya-rtr,  name: Gi0/0/0, attaches_to: {interface: nagoya-rtr-ge0},  ip: 100.64.0.10/30}
+    - {id: fukuoka-rtr-ge0-l3, node: fukuoka-rtr, name: Gi0/0/0, attaches_to: {interface: fukuoka-rtr-ge0}, ip: 100.64.0.14/30}
+
+    # ── インターネット ──
+    - {id: tokyo-rtr2-ge2-l3,  node: tokyo-rtr2,  name: Gi0/0/2, attaches_to: {interface: tokyo-rtr2-ge2},  ip: 203.0.113.2/30}
+    - {id: fukuoka-rtr-ge1-l3, node: fukuoka-rtr, name: Gi0/0/1, attaches_to: {interface: fukuoka-rtr-ge1}, ip: 198.51.100.2/30}
+
+    # ── Direct Connect の VIF ──
+    - {id: tokyo-rtr1-vif-prod, node: tokyo-rtr1, name: Gi0/0/3.101, attaches_to: {subinterface: subif-tokyo-rtr1-ge3-101}, ip: 169.254.100.1/30}
+
+  tunnel_interfaces:
+    # インターネット VPN (GRE over IPsec)
+    - {id: tunnel-tokyo-fukuoka, node: tokyo-rtr2, type: gre, source: tokyo-rtr2-ge2-l3,
+       destination_interface: fukuoka-rtr-ge1-l3, ip: 172.31.0.1/30, mtu: 1400}
+    - {id: tunnel-fukuoka-tokyo, node: fukuoka-rtr, type: gre, source: fukuoka-rtr-ge1-l3,
+       destination_interface: tokyo-rtr2-ge2-l3, ip: 172.31.0.2/30, mtu: 1400}
+
+control_plane:
+  ospf:
+    - id: ospf-tokyo
+      nodes: [{node: tokyo-rtr1}, {node: tokyo-rtr2}, {node: tokyo-core1}, {node: tokyo-core2}, {node: tokyo-dist1}, {node: tokyo-dist2}]
+
+  bgp:
+    - id: bgp-default
+      nodes:
+        - {node: tokyo-rtr1,  local_as: 65001}
+        - {node: tokyo-rtr2,  local_as: 65001}
+        - {node: osaka-rtr1,  local_as: 65002}
+        - {node: osaka-rtr2,  local_as: 65002}
+        - {node: nagoya-rtr,  local_as: 65003}
+        - {node: fukuoka-rtr, local_as: 65004}
+
+  routing_neighbors:
+    # ── 東京のキャンパス (OSPF area 0) ──
+    - {id: ospf-adj-tokyo-rtr1-core1,  type: ospf, instance: ospf-tokyo, from: {node: tokyo-rtr1,  interface: tokyo-rtr1-te0-l3},  to: {node: tokyo-core1, interface: tokyo-core1-te1-l3}, area: "0.0.0.0"}
+    - {id: ospf-adj-tokyo-rtr2-core2,  type: ospf, instance: ospf-tokyo, from: {node: tokyo-rtr2,  interface: tokyo-rtr2-te0-l3},  to: {node: tokyo-core2, interface: tokyo-core2-te1-l3}, area: "0.0.0.0"}
+    - {id: ospf-adj-tokyo-core1-core2, type: ospf, instance: ospf-tokyo, from: {node: tokyo-core1, interface: tokyo-core1-po1-l3}, to: {node: tokyo-core2, interface: tokyo-core2-po1-l3}, area: "0.0.0.0"}
+    - {id: ospf-adj-tokyo-core1-dist1, type: ospf, instance: ospf-tokyo, from: {node: tokyo-core1, interface: tokyo-core1-te2-l3}, to: {node: tokyo-dist1, interface: tokyo-dist1-te1-l3}, area: "0.0.0.0"}
+    - {id: ospf-adj-tokyo-core1-dist2, type: ospf, instance: ospf-tokyo, from: {node: tokyo-core1, interface: tokyo-core1-te3-l3}, to: {node: tokyo-dist2, interface: tokyo-dist2-te1-l3}, area: "0.0.0.0"}
+    - {id: ospf-adj-tokyo-core2-dist1, type: ospf, instance: ospf-tokyo, from: {node: tokyo-core2, interface: tokyo-core2-te2-l3}, to: {node: tokyo-dist1, interface: tokyo-dist1-te2-l3}, area: "0.0.0.0"}
+    - {id: ospf-adj-tokyo-core2-dist2, type: ospf, instance: ospf-tokyo, from: {node: tokyo-core2, interface: tokyo-core2-te3-l3}, to: {node: tokyo-dist2, interface: tokyo-dist2-te2-l3}, area: "0.0.0.0"}
+
+    # ── 拠点の中の iBGP (ループバックどうし) ──
+    - {id: bgp-peer-tokyo-rtr1-rtr2, type: bgp, from: {node: tokyo-rtr1, update_source: tokyo-rtr1-lo}, to: {node: tokyo-rtr2, update_source: tokyo-rtr2-lo}, address_families: [ipv4_unicast]}
+    - {id: bgp-peer-osaka-rtr1-rtr2, type: bgp, from: {node: osaka-rtr1, update_source: osaka-rtr1-lo}, to: {node: osaka-rtr2, update_source: osaka-rtr2-lo}, address_families: [ipv4_unicast]}
+
+    # ── 専用線の上は自社のルーターどうし ──
+    - {id: bgp-peer-tokyo-rtr1-osaka-rtr1, type: bgp, from: {node: tokyo-rtr1, update_source: tokyo-rtr1-ge1-l3}, to: {node: osaka-rtr1, update_source: osaka-rtr1-ge1-l3}, address_families: [ipv4_unicast]}
+    - {id: bgp-peer-tokyo-rtr2-osaka-rtr2, type: bgp, from: {node: tokyo-rtr2, update_source: tokyo-rtr2-ge1-l3}, to: {node: osaka-rtr2, update_source: osaka-rtr2-ge1-l3}, address_families: [ipv4_unicast]}
+
+    # ── IP-VPN の PE はトポロジー外の相手 (ADR-0017 D5-1) ──
+    - {id: bgp-peer-tokyo-ipvpn,   type: bgp, from: {node: tokyo-rtr1,  update_source: tokyo-rtr1-ge2-l3},  to: {address: 100.64.0.1,  local_as: 65100}, address_families: [ipv4_unicast]}
+    - {id: bgp-peer-osaka-ipvpn,   type: bgp, from: {node: osaka-rtr2,  update_source: osaka-rtr2-ge2-l3},  to: {address: 100.64.0.5,  local_as: 65100}, address_families: [ipv4_unicast]}
+    - {id: bgp-peer-nagoya-ipvpn,  type: bgp, from: {node: nagoya-rtr,  update_source: nagoya-rtr-ge0-l3},  to: {address: 100.64.0.9,  local_as: 65100}, address_families: [ipv4_unicast]}
+    - {id: bgp-peer-fukuoka-ipvpn, type: bgp, from: {node: fukuoka-rtr, update_source: fukuoka-rtr-ge0-l3}, to: {address: 100.64.0.13, local_as: 65100}, address_families: [ipv4_unicast]}
+
+    # ── インターネット VPN の GRE の上。通り道は {tunnel: [tunnel-tokyo-fukuoka, tunnel-fukuoka-tokyo]} と導かれる ──
+    - {id: bgp-peer-tokyo-rtr2-fukuoka-gre, type: bgp, from: {node: tokyo-rtr2, update_source: tunnel-tokyo-fukuoka}, to: {node: fukuoka-rtr, update_source: tunnel-fukuoka-tokyo}, address_families: [ipv4_unicast]}
+
+    # ── AWS のルーターもトポロジー外の相手 ──
+    - {id: bgp-peer-tokyo-aws, type: bgp, from: {node: tokyo-rtr1, update_source: tokyo-rtr1-vif-prod}, to: {address: 169.254.100.2, local_as: 64512}, address_families: [ipv4_unicast]}
