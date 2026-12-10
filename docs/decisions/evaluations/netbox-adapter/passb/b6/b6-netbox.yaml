@@ -1,0 +1,94 @@
+# b6-netbox — NetBox のコアから機械的に出した YAML (補足を重ねる前の状態)
+#
+# 入力: b6.netbox.json
+#
+# ここに **ないもの** (補足で足す):
+#   - layer1.ethernet_segments (MLAG: bond1 を leaf-01/02 で束ねる)
+#   - layer2.vteps (VTEP の sources・共有アドレス)
+#   - layer2.vxlans の vni-50001 (L3VNI; NetBox にない)
+#   - layer2.vxlans の vni-10100 の vteps (VTEP が決まらないので書けない)
+#   - layer3.vrfs.vrf-tenant-a の l3vni
+#   - SVI の attaches_to と anycast_gateway (NetBox に公式関係なし)
+#   - ESXi 上の vSwitch と VM のポート (ADR-0030; NetBox にモデルなし)
+#
+# S8 の anycast 判定を反映してもよいが、SVI の attaches_to と anycast は補足で一緒に扱う方が意図が分かりやすい
+# ので、ここは anycast gateway を書かず、補足で両方足す。
+#
+# 想定: SVI の attaches_to なしで warning 2 件、L2VNI の vteps 不足で error (vteps 必須)
+#  → **わざと不完全**。補足後の b6-merged.yaml で valid になる
+#
+# アダプター報告:
+#   dropped:
+#     - "NetBox に VTEP のコアモデルがない (補足が要る)"
+#     - "NetBox に ES / MLAG のコアモデルがない (補足か plugin)"
+#     - "NetBox に L3VNI のモデルがない (補足)"
+#     - "NetBox に vSwitch / port group の mlndl 準拠モデルがない (補足)"
+#     - "SVI と VLAN の結び付きが NetBox にない (補足)"
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-b6-netbox
+  description: Pass B b6-netbox — NetBox コアから機械的に出した YAML (補足を重ねる前の不完全な状態)
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - {id: east-spine-01, role: spine,      implementation: physical, device_type: cumulus-linux, labels: {site: east}}
+    - {id: east-leaf-01,  role: leaf,       implementation: physical, device_type: cumulus-linux, labels: {site: east}}
+    - {id: east-leaf-02,  role: leaf,       implementation: physical, device_type: cumulus-linux, labels: {site: east}}
+    - {id: east-esxi-01,  role: hypervisor, implementation: physical, device_type: vmware-esxi,   labels: {site: east, cluster: ClusterEast}}
+    - {id: vm-app-01,     role: server,     implementation: vm,       attaches_to: east-esxi-01,  labels: {cluster: ClusterEast}}
+
+  interfaces:
+    - {id: east-spine-01-swp1, node: east-spine-01, name: swp1}
+    - {id: east-spine-01-swp2, node: east-spine-01, name: swp2}
+
+    - {id: east-leaf-01-swp51, node: east-leaf-01, name: swp51}
+    - {id: east-leaf-01-swp49, node: east-leaf-01, name: swp49}
+    - {id: east-leaf-01-swp1,  node: east-leaf-01, name: swp1}
+
+    - {id: east-leaf-02-swp51, node: east-leaf-02, name: swp51}
+    - {id: east-leaf-02-swp49, node: east-leaf-02, name: swp49}
+    - {id: east-leaf-02-swp1,  node: east-leaf-02, name: swp1}
+
+    - {id: east-esxi-01-vmnic0, node: east-esxi-01, name: vmnic0}
+    - {id: east-esxi-01-vmnic1, node: east-esxi-01, name: vmnic1}
+
+    - {id: vm-app-01-eth0, node: vm-app-01, name: eth0}
+
+  links:
+    - {id: link-east-spine-01-leaf-01, endpoints: [east-spine-01-swp1, east-leaf-01-swp51], link_speed: 25G}
+    - {id: link-east-spine-01-leaf-02, endpoints: [east-spine-01-swp2, east-leaf-02-swp51], link_speed: 25G}
+    - {id: link-east-leaf-01-leaf-02,  endpoints: [east-leaf-01-swp49, east-leaf-02-swp49], link_speed: 25G, link_role: peer-link}
+    - {id: link-east-leaf-01-esxi-01,  endpoints: [east-leaf-01-swp1,  east-esxi-01-vmnic0], link_speed: 25G}
+    - {id: link-east-leaf-02-esxi-01,  endpoints: [east-leaf-02-swp1,  east-esxi-01-vmnic1], link_speed: 25G}
+
+  lags:
+    - {id: lag-east-leaf-01-bond1, node: east-leaf-01, name: bond1, members: [east-leaf-01-swp1]}
+    - {id: lag-east-leaf-02-bond1, node: east-leaf-02, name: bond1, members: [east-leaf-02-swp1]}
+
+  # ethernet_segments: (補足で足す)
+
+layer2:
+  vlans:
+    - {id: vlan-100, vlan_id: 100, name: app,
+       access_ports: [{lag: lag-east-leaf-01-bond1}, {lag: lag-east-leaf-02-bond1}]}
+
+  # vteps: (補足)
+  # vxlans: (vteps がないと L2VNI は書けない。L2VPN があるが VNI だけで vteps が埋まらない → 補足で足す)
+
+layer3:
+  vrfs:
+    - {id: vrf-default}
+    - {id: vrf-tenant-a, rd: "65001:100",
+       route_targets: {import: ["65001:100"], export: ["65001:100"]}}
+
+  interfaces:
+    - {id: east-spine-01-lo, node: east-spine-01, name: lo, ip: 10.0.0.1/32}
+    - {id: east-leaf-01-lo,  node: east-leaf-01,  name: lo, ip: 10.0.0.11/32}
+    - {id: east-leaf-02-lo,  node: east-leaf-02,  name: lo, ip: 10.0.0.12/32}
+
+    # SVI は attaches_to なし (ADR-0011 D11 により name から推定しない)
+    - {id: east-leaf-01-vlan100, node: east-leaf-01, name: vlan100, ip: 172.16.100.1/24, vrf: vrf-tenant-a}
+    - {id: east-leaf-02-vlan100, node: east-leaf-02, name: vlan100, ip: 172.16.100.1/24, vrf: vrf-tenant-a}

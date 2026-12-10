@@ -18,7 +18,7 @@ id は参照に使う名前なので、機器の上での名前とは別に、�
 | L1 リンク | `link-<端の機器>-<端の機器>`。同じ 2 台のあいだに 2 本以上あれば末尾で分ける | `link-spine1-leaf1`、`link-spine1-leaf3-a` |
 | LAG | `lag-<機器>-<名前か相手>` | `lag-leaf1-bond0`、`lag-leaf1-server1` |
 | Ethernet Segment | `es-<相手>` | `es-server1` |
-| VLAN / VNI | `vlan-<番号>` / `vni-<番号>` | `vlan-100`、`vni-10100` |
+| VLAN / VNI | `vlan-<番号>` / `vni-<番号>`。同じ番号の VLAN が 2 つ以上あれば末尾で分ける (下の「VLAN の id が重なるとき」) | `vlan-100`、`vni-10100`、`vlan-700-east-dc` |
 | L1 IF の上の L3 IF | `<L1 IF の id>-l3` | `leaf1-swp51-l3` |
 | ループバック | `<機器の id>-lo` (2 つ以上なら `-lo0`、`-lo1`) | `leaf1-lo` |
 | SVI | `<機器の id>-vlan-<番号>` | `leaf1-vlan-100` |
@@ -28,6 +28,22 @@ id は参照に使う名前なので、機器の上での名前とは別に、�
 | セッション | `bgp-peer-<機器>-<機器>` / `ospf-adj-…` / `isis-adj-…`。同じ 2 台に 2 本目があれば用途を末尾に | `bgp-peer-spine1-leaf1-overlay` |
 
 推奨プレフィックス (`link-`・`lag-`・`vlan-` など) の一覧と、従わないときの warning は [型](reference/types.ja.md#推奨プレフィックス) にあります。
+
+### VLAN の id が重なるとき
+
+同じ番号を別のブロードキャストドメインに使う (拠点ごとに `vlan_id: 700` がある、など) と、`vlan-<番号>` だけでは id が重なります。NetBox のアダプターと同じ付け方にしておくと、アダプターの出力と手書きの YAML を合わせやすくなります ([ADR-0032](decisions/0032-netbox-mapping.md) D4)。
+
+| 場合 | id | 例 |
+|---|---|---|
+| 番号が重ならない | `vlan-<番号>` | `vlan-500` |
+| 重なり、サイトで分かれる | `vlan-<番号>-<サイト>` | `vlan-700-east-dc`、`vlan-700-west-dc` |
+| 重なり、サイトの中のグループで分かれる | `vlan-<番号>-<サイト>-<グループ>` | `vlan-100-east-dc-core` |
+| それでも重なる | 末尾に `-2`、`-3` … | `vlan-100-2` |
+
+- 番号が重ならない VLAN には接尾辞を付けません。重なっても、サイトもグループも持たない VLAN は `vlan-<番号>` のまま残してかまいません (今ある id を変えないため)
+- サイトの名前は `labels.site` の値と同じにします
+- `global` のような特別な語は使いません
+- どれも推奨で、従わなくても valid です
 
 ## name は機器の上での名前
 

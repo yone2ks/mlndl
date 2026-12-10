@@ -1,0 +1,81 @@
+# b3 — サブ IF (S7)。4 ケース
+#
+# 入力: b3.netbox.json
+#
+# S7 の規約 (ADR-0032 D7):
+#   - NetBox の Interface `type: virtual` + `parent` あり → mlndl の layer2.subinterfaces
+#   - `vlan_id` は untagged_vlan.vid から取る (値の取り出し、推定ではない)
+#   - untagged_vlan が空なら捨てて報告
+#   - 補足 YAML で vlan_id を上書きできる (D7 本文)
+#
+# 4 ケース:
+#   (a) ge-0/0/0.100 — 正常。subinterface エントリ + L3 IF
+#   (b) ge-0/0/1.200 — untagged_vlan なし。subinterface エントリは作らない。L3 IF も (parent が決まらないので) 作らない
+#   (c) ae0.300    — LAG の上のサブ IF。attaches_to: {lag: lag-core-01-ae0}
+#   (d) ge-0/0/2.400 — untagged_vlan を素直に取るが、'タグ剝がし' として書かれていたら意味が逆の例を報告に出す
+#
+# 仮に置いた判断:
+#   - LAG (ae0) は NetBox の `type: lag` から layer1.lags に 1 エントリ。メンバーは ae0 の .lag を指す物理 IF
+#   - LAG の L3 IF は作っていない (サブ IF だけに IP があるので ae0 本体に IP はなし)
+#
+# 想定: valid (subinterface 3 つ + L3 IF 3 つ)
+#
+# アダプター報告:
+#   dropped:
+#     - {source: {model: dcim.interface, pk: 112}, target: null, code: subif-no-tag, message: "ge-0/0/1.200: untagged_vlan が空のため subinterface を作れない (S7)"}
+#     - {source: {model: ipam.ipaddress, pk: 1002}, target: null, code: ip-on-dropped, message: "捨てた subinterface に載る IP は書けない"}
+#   inferred:
+#     - {source: {model: dcim.interface, pk: 102}, target: {entity: layer2.subinterface, id: subif-core-01-ge-0-0-0-100}, code: subif-tag-from-untagged, message: "untagged_vlan.vid=100 をサブ IF のタグ番号として解釈した (ADR-0032 D7)"}
+#     - {source: {model: dcim.interface, pk: 131}, target: {entity: layer2.subinterface, id: subif-core-01-ae0-300}, code: subif-tag-from-untagged, message: "untagged_vlan.vid=300 をサブ IF のタグ番号として解釈した"}
+#     - {source: {model: dcim.interface, pk: 141}, target: {entity: layer2.subinterface, id: subif-core-01-ge-0-0-2-400}, code: subif-tag-from-untagged, message: "untagged_vlan.vid=400 を解釈した。'タグ剝がし' の意味で書かれている現場では意味が逆になる — 補足で上書き可能"}
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-b3
+  description: Pass B b3 — サブ IF の untagged_vlan からの vlan_id 取得 (S7)
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - {id: core-01, name: core-01, role: core, implementation: physical,
+       device_type: juniper-junos, labels: {site: east-core}}
+
+  interfaces:
+    - {id: core-01-ge-0-0-0, node: core-01, name: ge-0/0/0}
+    - {id: core-01-ge-0-0-1, node: core-01, name: ge-0/0/1}
+    - {id: core-01-ge-0-0-2, node: core-01, name: ge-0/0/2}
+    - {id: core-01-xe-0-0-2, node: core-01, name: xe-0/0/2}
+    - {id: core-01-xe-0-0-3, node: core-01, name: xe-0/0/3}
+
+  lags:
+    - {id: lag-core-01-ae0, node: core-01, name: ae0,
+       members: [core-01-xe-0-0-2, core-01-xe-0-0-3]}
+
+layer2:
+  subinterfaces:
+    # (a) 物理 IF の上のサブ IF
+    - {id: subif-core-01-ge-0-0-0-100, attaches_to: {interface: core-01-ge-0-0-0},
+       vlan_id: 100, name: ge-0/0/0.100,
+       description: "vlan_id from NetBox untagged_vlan.vid (S7)"}
+
+    # (b) ge-0/0/1.200 は捨てた (untagged_vlan なし)。エントリは書かない
+
+    # (c) LAG の上のサブ IF (attaches_to は {lag:})
+    - {id: subif-core-01-ae0-300, attaches_to: {lag: lag-core-01-ae0},
+       vlan_id: 300, name: ae0.300,
+       description: "vlan_id from NetBox untagged_vlan.vid; parent is LAG (ae0)"}
+
+    # (d) ふつうに取ったが、'タグ剝がし' の意味で書かれていれば意味が逆になる旨を report に残す
+    - {id: subif-core-01-ge-0-0-2-400, attaches_to: {interface: core-01-ge-0-0-2},
+       vlan_id: 400, name: ge-0/0/2.400,
+       description: "vlan_id from NetBox untagged_vlan.vid; see adapter report for tag-strip ambiguity"}
+
+layer3:
+  interfaces:
+    - {id: core-01-ge-0-0-0-100-l3, node: core-01, name: ge-0/0/0.100,
+       attaches_to: {subinterface: subif-core-01-ge-0-0-0-100}, ip: 10.1.100.1/24}
+    - {id: core-01-ae0-300-l3, node: core-01, name: ae0.300,
+       attaches_to: {subinterface: subif-core-01-ae0-300}, ip: 10.1.30.1/24}
+    - {id: core-01-ge-0-0-2-400-l3, node: core-01, name: ge-0/0/2.400,
+       attaches_to: {subinterface: subif-core-01-ge-0-0-2-400}, ip: 10.1.40.1/24}

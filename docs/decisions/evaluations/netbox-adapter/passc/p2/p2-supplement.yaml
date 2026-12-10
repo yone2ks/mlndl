@@ -1,0 +1,15 @@
+# p2-supplement.yaml — VC leaf-pair-01 を畳まないよう指示する補足
+#
+# ADR-0032 D6 / Pass B P4: MLAG のペアを VC に入れている現場は、自動では検出しない。
+# 補足の netbox.vc_unfold に VC の name を並べると、アダプターはメンバーを別々のノードとして出す。
+
+supplement_version: "mlndl-netbox-supplement/1"
+
+netbox:
+  svi_bindings: []
+  subinterface_vlan_ids: []
+
+  # 畳まない VC の name (文字列の list)。VC.name は一意ではないので、同じ name の VC が複数あれば
+  # すべてが畳まれない (アダプターは name で引く)
+  vc_unfold:
+    - leaf-pair-01

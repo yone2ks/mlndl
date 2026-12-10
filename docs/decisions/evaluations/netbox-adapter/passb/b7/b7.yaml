@@ -1,0 +1,63 @@
+# b7 — device が空の VM (S10)
+#
+# 入力: b7.netbox.json
+#
+# ADR-0032 D11 の規約:
+#   - device があり cluster も指定された VM (vm-anchored):
+#     implementation: vm、attaches_to: <device>、labels.cluster: <cluster name>
+#   - device が空で cluster がある VM (vm-floating):
+#     L1 ノードだけ作り attaches_to は書かず、報告 (dropped の原因は書く)
+#   - device も cluster もない VM (vm-orphan):
+#     捨てて報告
+#
+# 仮に置いた判断:
+#   - vm-floating の VMInterface は書くか? ADR-0030 D10 で VM の配置はある時点の配置とある。
+#     attaches_to がない VM の vNIC を書いても、どこにもつながらない (L1 リンクの対向が決まらない)。
+#     ここは「vNIC だけ書き、L1 リンクは書かない」(mlndl の検査では L1 IF が孤立するが error にはならない予想)
+#   - vm-floating の L3 IF (IP があるので): attaches_to: {interface: vm-floating-eth0} で書く。
+#     これ自体は valid だが、L1 リンクがないので通り道の導出は止まる
+#
+# 想定: valid (孤立ノードと孤立 IF)。strict では L3 IF の自明な valid 性以外は warning なし
+#
+# アダプター報告:
+#   dropped:
+#     - {source: {model: virtualization.virtualmachine, pk: 3}, code: vm-no-host, message: "vm-orphan: device も cluster もない。ノードを作らない"}
+#     - {source: {model: virtualization.vminterface, pk: 3}, code: vm-no-host, message: "VMInterface は親 VM が捨てられたので書かない"}
+#   inferred:
+#     - {source: {model: virtualization.virtualmachine, pk: 2}, target: {entity: layer1.node, id: vm-floating}, code: vm-no-device, message: "vm-floating: device 空 (attaches_to を書かない。ある時点の配置が NetBox にない)"}
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-b7
+  description: Pass B b7 — device が空の VM の扱い (S10)
+  network_types: [l1-physical, l3-unicast]
+
+layer1:
+  nodes:
+    - {id: east-esxi-01, role: hypervisor, implementation: physical, device_type: vmware-esxi, labels: {site: east, cluster: ClusterEast}}
+
+    # (c) 正常
+    - {id: vm-anchored, role: server, implementation: vm, attaches_to: east-esxi-01, labels: {cluster: ClusterEast}}
+
+    # (a) device 空、cluster あり → attaches_to を書かず labels.cluster だけ残す
+    - {id: vm-floating, role: server, implementation: vm, labels: {cluster: ClusterEast},
+       description: "device is null in NetBox; attaches_to omitted (S10)"}
+
+    # (b) vm-orphan は書かない
+
+  interfaces:
+    - {id: east-esxi-01-vmnic0, node: east-esxi-01, name: vmnic0}
+
+    - {id: vm-anchored-eth0, node: vm-anchored, name: eth0}
+    - {id: vm-floating-eth0, node: vm-floating, name: eth0}
+
+  # L1 リンクは vm-anchored については vSwitch 補足なしでは書けない。省略
+  # vm-floating は attaches_to がないので当然 vSwitch も決まらない
+
+layer3:
+  interfaces:
+    - {id: vm-anchored-eth0-l3, node: vm-anchored, name: eth0,
+       attaches_to: {interface: vm-anchored-eth0}, ip: 10.1.0.11/24}
+    - {id: vm-floating-eth0-l3, node: vm-floating, name: eth0,
+       attaches_to: {interface: vm-floating-eth0}, ip: 10.1.0.12/24}

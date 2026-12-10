@@ -1,0 +1,117 @@
+# p1.report.yaml — p1 の変換の報告
+#
+# schema: mlndl-netbox-report/1
+# items[].severity: fatal | dropped | out_of_scope | transformed | inferred
+# items[].code:     <領域>.<事象> (vlan.id-suffixed, svi.anycast-promoted, subif.tag-from-untagged,
+#                                 fhrp.vrrp-version-collapsed, fhrp.assignment-split, l2vpn.identifier-duplicate,
+#                                 circuit.provider-node-created, svi.bind-from-supplement など)
+#
+# transformed は既定で出す、inferred は既定で出さない。
+# p1 は valid の見本なので fatal・dropped はなし。
+
+schema: mlndl-netbox-report/1
+
+items:
+  # ── vlan.id-suffixed (衝突で id にサフィックスが付いた) ──
+  - severity: transformed
+    code: vlan.id-suffixed
+    source: {model: ipam.vlan, pk: 10}
+    target: {entity: layer2.vlan, id: vlan-100-wdc-prod}
+    message: >
+      vid 100 が VLAN Group wdc-prod と wdc-dmz で衝突。id に Group.slug を付けて
+      vlan-100-wdc-prod にした
+  - severity: transformed
+    code: vlan.id-suffixed
+    source: {model: ipam.vlan, pk: 11}
+    target: {entity: layer2.vlan, id: vlan-100-wdc-dmz}
+    message: >
+      vid 100 の衝突で id を vlan-100-wdc-dmz にした
+
+  # ── svi.bind-from-supplement (補足の svi_bindings で attaches_to を埋めた) ──
+  # inferred は既定で出さない。CI で --verbose のときに出す
+  - severity: inferred
+    code: svi.bind-from-supplement
+    source: {model: dcim.interface, pk: 220}
+    target: {entity: layer3.interface, id: wdc-leaf-01-vlan100}
+    message: "補足の svi_bindings で attaches_to: {vlan: vlan-100-wdc-prod} を埋めた"
+  - severity: inferred
+    code: svi.bind-from-supplement
+    source: {model: dcim.interface, pk: 320}
+    target: {entity: layer3.interface, id: wdc-leaf-02-vlan100}
+    message: "補足の svi_bindings で attaches_to: {vlan: vlan-100-wdc-prod} を埋めた"
+  - severity: inferred
+    code: svi.bind-from-supplement
+    source: {model: dcim.interface, pk: 221}
+    target: {entity: layer3.interface, id: wdc-leaf-01-vlan200}
+    message: "補足の svi_bindings で attaches_to: {vlan: vlan-200} を埋めた"
+  - severity: inferred
+    code: svi.bind-from-supplement
+    source: {model: dcim.interface, pk: 321}
+    target: {entity: layer3.interface, id: wdc-leaf-02-vlan200}
+    message: "補足の svi_bindings で attaches_to: {vlan: vlan-200} を埋めた"
+
+  # ── svi.anycast-promoted (role: anycast の判定が通った) ──
+  - severity: transformed
+    code: svi.anycast-promoted
+    source: {model: ipam.ipaddress, pk: 1101}
+    target: {entity: layer3.interface, id: wdc-leaf-01-vlan100}
+    message: >
+      role: anycast + 同じ IP (172.16.100.1/24) × 同じ VRF × 別機器 × 同じプレフィックス長 の
+      5 条件が揃った (ループバックは含まない)。gateway_redundancy: [{mode: anycast_gateway}] に昇格
+  - severity: transformed
+    code: svi.anycast-promoted
+    source: {model: ipam.ipaddress, pk: 1102}
+    target: {entity: layer3.interface, id: wdc-leaf-02-vlan100}
+    message: "同上 (ペアの他方)"
+
+  # ── fhrp.vrrp-version-collapsed (vrrp2 / vrrp3 を vrrp にまとめた) ──
+  - severity: transformed
+    code: fhrp.vrrp-version-collapsed
+    source: {model: ipam.fhrpgroup, pk: 1}
+    target: {entity: layer3.interface.gateway_redundancy, ids: [wdc-leaf-01-vlan200, wdc-leaf-02-vlan200]}
+    message: >
+      NetBox の FHRPGroup.protocol = vrrp3 を mlndl の mode: vrrp に書き換えた
+      (バージョンは構成図の粒度ではないため。ADR-0022)
+
+  # ── fhrp.assignment-split (FHRPGroup を IPv4 と IPv6 の 2 エントリに分けた) ──
+  - severity: transformed
+    code: fhrp.assignment-split
+    source: {model: ipam.fhrpgroup, pk: 1}
+    target: {entity: layer3.interface.gateway_redundancy, ids: [wdc-leaf-01-vlan200, wdc-leaf-02-vlan200]}
+    message: >
+      FHRPGroup 1 に v4 (192.0.2.254/24) と v6 (fe80::1/64) の VIP が両方あったので、
+      各 SVI の gateway_redundancy に 2 エントリに分けて入れた (ADR-0011 D4)
+
+  # ── subif.tag-from-untagged (untagged_vlan.vid を subif の vlan_id に) ──
+  - severity: transformed
+    code: subif.tag-from-untagged
+    source: {model: dcim.interface, pk: 240}
+    target: {entity: layer2.subinterface, id: subif-wdc-leaf-01-ethernet5-300}
+    message: >
+      Ethernet5.300 の mode: access + untagged_vlan.vid=300 を subinterface の vlan_id として取った
+      (S7)。補足の subinterface_vlan_ids で上書き可能
+
+  # ── circuit.provider-node-created (回線の対向に provider-network の箱を作った) ──
+  - severity: transformed
+    code: circuit.provider-node-created
+    source: {model: circuits.provider, pk: 1}
+    target: {entity: layer1.node, id: net-example-isp}
+    message: >
+      Circuit の対向を role: provider-network の箱として追加 (ADR-0017 D3)。
+      CID・PP info は link の description に書いた
+  - severity: transformed
+    code: circuit.description-aggregated
+    source: {model: circuits.circuit, pk: 1}
+    target: {entity: layer1.link, id: link-wdc-leaf-01-example-isp}
+    message: >
+      Circuit.cid・CircuitTermination.xconnect_id・pp_info を description にまとめた
+      (書式は決めず、ツールはパースしない。ADR-0017 D4)
+
+  # ── l2vpn.vteps-from-supplement (L2VPN に vteps を補足から合成) ──
+  - severity: inferred
+    code: l2vpn.vteps-from-supplement
+    source: {model: ipam.l2vpn, pk: 1}
+    target: {entity: layer2.vxlan, id: vni-10100}
+    message: >
+      L2VPN から vlans (vlan-100-wdc-prod) まで決まるが vteps は NetBox コアからは出ない。
+      補足の layer2.vxlans の全置換で vteps: [vtep-wdc-leaf-01-02] を入れた

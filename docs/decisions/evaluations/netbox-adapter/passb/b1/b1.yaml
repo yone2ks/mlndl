@@ -1,0 +1,58 @@
+# b1 — VLAN の衝突: ADR-0032 D5 の id の規約 (C 案) が実データでどう出るか
+#
+# 入力: b1.netbox.json
+#
+# 確かめたいこと:
+#   1. 衝突しない Group なしの vid → vlan-<vid> (ADR-0002 D7 の推奨形から離れない)
+#   2. Group 指定ありの vid → vlan-<vid>-<group-slug> (単独でも Group 指定でサフィックス)
+#   3. Group なし・Site スコープありで衝突 → vlan-<vid>-<site-slug>
+#   4. 衝突した VLAN Group 2 つ (同じ vid 100) → vlan-<vid>-<group-slug> が両方に付く
+#
+# 仮に置いた判断:
+#   - NetBox の VLAN Group に Site スコープがあるが、id のサフィックスは Group.slug を優先 (ADR-0032 D5 の
+#     優先順位 1)。Site は使わない
+#   - Group なしの衝突 (vid 700) は Site.slug を使う (優先順位 2)
+#   - どの VLAN もポートにまだ割り当てていない (b1 は id の付き方だけを見るため)
+#
+# 想定: valid (エントリの定義だけ、ポートは空)
+#
+# アダプター報告:
+#   inferred: なし (推定なし、公式の値だけ)
+#   dropped: なし
+#   out_of_scope: なし
+#   fatal: なし
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-b1
+  description: Pass B b1 — VLAN id の衝突回避の規約 (ADR-0032 D5)
+  network_types: [l2-network]
+  netbox:
+    source_refs:
+      # 衝突のあるエントリだけ meta.netbox.source_refs に残す (ADR-0031 D7 B)
+      vlan-100-east-dc-core:
+        - {type: ipam.vlan, pk: 10}
+      vlan-100-west-dc-core:
+        - {type: ipam.vlan, pk: 11}
+      vlan-700-east-dc:
+        - {type: ipam.vlan, pk: 40}
+      vlan-700-west-dc:
+        - {type: ipam.vlan, pk: 41}
+
+layer2:
+  vlans:
+    # 衝突あり + Group 指定あり → scope-slug は Group.slug
+    - {id: vlan-100-east-dc-core, vlan_id: 100, name: app, description: "VLAN Group: East DC core"}
+    - {id: vlan-100-west-dc-core, vlan_id: 100, name: app, description: "VLAN Group: West DC core"}
+
+    # Group 指定あり (単独) → それでもサフィックスを付ける (ADR-0032 D5 優先順位 1)
+    # ※ b1 の NetBox JSON には該当なし (Group 指定で単独は b1-grown でも扱う)
+
+    # Group なし + 衝突 + Site スコープあり → scope-slug は Site.slug
+    - {id: vlan-700-east-dc, vlan_id: 700, name: mgmt-east, description: "no VLAN Group; Site: East DC"}
+    - {id: vlan-700-west-dc, vlan_id: 700, name: mgmt-west, description: "no VLAN Group; Site: West DC"}
+
+    # Group なし + 衝突なし → vlan-<vid> (ADR-0002 D7 の推奨形)
+    - {id: vlan-500, vlan_id: 500, name: server,  description: "no VLAN Group; unique vid"}
+    - {id: vlan-900, vlan_id: 900, name: transit, description: "no VLAN Group, no Site; unique vid"}

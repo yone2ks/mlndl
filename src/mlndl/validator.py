@@ -1645,13 +1645,15 @@ def _check_conventions(topology: MLNDLTopology, errors: list[ValidationError]) -
         for i, tun in enumerate(topology.layer3.tunnel_interfaces):
             _warn_prefix(errors, f"layer3.tunnel_interfaces[{i}].id", tun.id, "tunnel-", "トンネル")
         for i, iface in enumerate(topology.layer3.interfaces):
-            # SVI のつもりで VLAN に紐づけ忘れた書き方を拾う (ADR-0011 D3)
+            # SVI のつもりで VLAN に紐づけ忘れた書き方への合図 (ADR-0011 D3)。
+            # name で分類しない (ADR-0011 D11) ので、--strict で落ちない info にとどめる (ADR-0031)
             if iface.attaches_to is None and "vlan" in iface.name.lower():
                 errors.append(ValidationError(
                     f"layer3.interfaces[{i}].attaches_to",
-                    f"name '{iface.name}' は SVI に見えますが VLAN に紐づいていません。"
-                    f"attaches_to: {{vlan: <VLAN id>}} を指定してください (ADR-0011 D3)",
-                    "warning",
+                    f"name '{iface.name}' に vlan を含みますが attaches_to がありません。"
+                    f"SVI のつもりなら attaches_to: {{vlan: <VLAN id>}} を書いてください。"
+                    f"name からは SVI と判定しません (ADR-0011 D3・D11)",
+                    "info",
                 ))
 
     if topology.control_plane:

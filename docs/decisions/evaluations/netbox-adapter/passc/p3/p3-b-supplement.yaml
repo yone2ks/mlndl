@@ -1,0 +1,16 @@
+# p3-b-supplement.yaml — 古い id を指している補足 (更新忘れ)
+#
+# この補足は 2 ヶ月前に書いた。NetBox にまだ vid 100 が 1 つしかなく、id は vlan-100 だった。
+# その後 NetBox に vid 100 が 2 つ目 (dmz Group) 作られ、衝突で id が
+#   vlan-100 → vlan-100-prod / vlan-100-dmz に変わった。
+# この補足を直し忘れたまま変換を回すと、"vlan: vlan-100" はどちらの新 id にも対応がない。
+# アダプターは fatal で止める (p3-b.report.yaml)。
+
+supplement_version: "mlndl-netbox-supplement/1"
+
+netbox:
+  svi_bindings:
+    - {target: {model: dcim.interface, pk: 101}, vlan: vlan-100}
+      # ^ 旧 id。今は vlan-100-prod か vlan-100-dmz のどちらか
+  subinterface_vlan_ids: []
+  vc_unfold: []

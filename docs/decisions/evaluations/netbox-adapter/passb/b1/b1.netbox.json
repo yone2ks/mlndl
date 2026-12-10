@@ -1,0 +1,37 @@
+{
+  "_comment": [
+    "b1 — VLAN の衝突 (S5)。2 サイト・VLAN Group 2 つで同じ vid が衝突、Group なしの VLAN、衝突しない VLAN。",
+    "ADR-0032 D5 の規約 (C 案):",
+    "  - 衝突なし かつ Group 指定なし → vlan-<vid>",
+    "  - 衝突 または Group 指定あり → vlan-<vid>-<scope-slug>",
+    "  - scope-slug の優先順位: VLANGroup.slug → Site.slug → 衝突の -N",
+    "NetBox のデータは架空。実在の会社・DC 名は書かない (public-repo-no-personal-info)"
+  ],
+
+  "sites": [
+    {"id": 1, "name": "East DC", "slug": "east-dc"},
+    {"id": 2, "name": "West DC", "slug": "west-dc"}
+  ],
+
+  "vlan_groups": [
+    {"id": 1, "name": "East DC core", "slug": "east-dc-core",
+     "scope_type": "dcim.site", "scope_id": 1},
+    {"id": 2, "name": "West DC core", "slug": "west-dc-core",
+     "scope_type": "dcim.site", "scope_id": 2}
+  ],
+
+  "vlans": [
+    {"id": 10, "vid": 100, "name": "app",       "group": 1, "site": 1,
+                 "_note": "vid 100 を 2 つの Group が持つ (衝突)"},
+    {"id": 11, "vid": 100, "name": "app",       "group": 2, "site": 2,
+                 "_note": "vid 100 を 2 つの Group が持つ (衝突)"},
+    {"id": 20, "vid": 500, "name": "server",    "group": null, "site": 1,
+                 "_note": "Group なし。vid 500 は 1 つしかない"},
+    {"id": 30, "vid": 900, "name": "transit",   "group": null, "site": null,
+                 "_note": "Group なし、Site なし。vid 900 は 1 つしかない"},
+    {"id": 40, "vid": 700, "name": "mgmt-east", "group": null, "site": 1,
+                 "_note": "Group なし。vid 700 を 2 つの Site が持つ (衝突)"},
+    {"id": 41, "vid": 700, "name": "mgmt-west", "group": null, "site": 2,
+                 "_note": "Group なし。vid 700 を 2 つの Site が持つ (衝突)"}
+  ]
+}

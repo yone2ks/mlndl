@@ -17,7 +17,9 @@ ADR の本文に残る「Phase 2 で」「Phase 3+ で」は、この一覧の�
 | `broadcast_domain` / `blast_radius` の問い合わせ。参照の逆引き、VLAN の多段の到達もここで扱う | ADR-0005 D5、ADR-0013、ADR-0015 | 利用側のツール (ndl-viz など) が、トポロジーをたどる問い合わせを必要としたとき |
 | 検査を外から足す仕組み (ValidationPlugin)。運用慣行の検査や `role` の書き間違いの検出 | ADR-0004 D-4、ADR-0003 | 利用側のツールが、mlndl のコアに入れない検査を足したくなったとき |
 | RFC 8345 のエクスポーター | ADR-0001 D7 | RFC 8345 の形で受け取るツールとつなぐとき |
-| 元のシステムの主キー (`meta.source_refs`) | ADR-0002 | NetBox などから MLNDL を作るアダプターを書くとき |
+| 元のシステムの主キーを規範のキーにする (今は `meta.netbox.source_refs` を `meta` の未知のキーとして書く) | ADR-0002、[ADR-0031](0031-netbox-adapter-contract.md) D6 | 1.x の運用で形が固まり、複数のアダプター (NetBox・neteye) と下流のツールが同じ形を読む必要が出たとき |
+| NetBox のプラグイン (`netbox-bgp`・`netbox-routing`・MC-LAG) を入力にする | [ADR-0031](0031-netbox-adapter-contract.md) D10 | `mlndl-netbox` の最初の版を出したあと、制御プレーンを NetBox から作りたい要望が出たとき |
+| mlndl から NetBox への書き戻し | [ADR-0031](0031-netbox-adapter-contract.md) D1 (片方向) | 書き戻しの要望が出たとき。D1 を覆すので別の ADR が要る |
 | エクスポーターで VM の出口の経路や、逆向き (どの IF が載っているか) の `attached_interfaces` を出す | ADR-0030 D9 | ndl-viz で VM の出口を表示するとき |
 
 ## L1
@@ -33,7 +35,8 @@ ADR の本文に残る「Phase 2 で」「Phase 3+ で」は、この一覧の�
 | `link_speed` を数値 (bps) に直す関数と、エクスポーターの数値の出力 | ADR-0021 D4 | 速度を比べる検査や、速度で線の太さを変える表示が要るようになったとき |
 | LAG のメンバーの速度がそろっているかの検査 | ADR-0021 | 上の数値への変換を足すとき |
 | `link_speed` の `P` 以上の単位 | ADR-0021 D1 | 1 本のリンクが 1000T を超える速度が出たとき |
-| ブレークアウト (100G → 4×25G の親子関係) | ADR-0005 D3-2 | ブレークアウトのあるトポロジーを書く必要が出たとき |
+| ブレークアウト (100G → 4×25G の親子関係) | ADR-0005 D3-2、[ADR-0031](0031-netbox-adapter-contract.md) (NetBox の `type: channel` は捨てて報告) | ブレークアウトのあるトポロジーを書く必要が出たとき |
+| 1 台の中の複数の論理機器 (NetBox の VirtualDeviceContext など) | [ADR-0031](0031-netbox-adapter-contract.md) の範囲外 | 「機器 1 台」の粒度を見直す必要が出たとき |
 | 物理配置 (ラックの U 位置・キャビネット) | ADR-0005 D3-2 | ラックの中の位置まで要るとき。サイトとラックの所属は `labels` で書ける (ADR-0017) |
 | 機器の中に L1 IF を書く糖衣 (ADR-0019) | 保留 (2026-11-05)。下書きは main にない | 利用者が再開を求めたとき。L1 IF の `attaches_to` (ADR-0030 のアップリンク・VF) を扱える形で |
 
@@ -63,7 +66,6 @@ ADR の本文に残る「Phase 2 で」「Phase 3+ で」は、この一覧の�
 | L3VNI の明示の `vteps` (L2VNI を持たない VRF の L3VNI は、オーバーレイのドメインが空になる) | ADR-0029 範囲外 | L2VNI のない L3VNI の範囲を書く必要が出たとき |
 | BGW が L2 の中継だけで tenant の VRF を持たない構成の書き分け (今は同じ VRF の L2VNI から L3VNI に入ると導く) | ADR-0029 範囲外 | そういう構成を書き分ける必要が出たとき |
 | 1 つの VTEP が 2 つのオーバーレイのドメインに属する (多対多) | ADR-0029 範囲外 | 実装の例が出たとき |
-| 同じ番号を別のブロードキャストドメインに使う VLAN のエントリの id の付け方 (`vlan-20-dc1` など) | ADR-0026 D3 | その構成の例を書き、id の付け方が揺れたとき |
 
 ## L3・制御プレーン
 
@@ -74,3 +76,5 @@ ADR の本文に残る「Phase 2 で」「Phase 3+ で」は、この一覧の�
 | multihop のセッションが通る underlay の経路 (`carried_by` など) | ADR-0010 | `blast_radius` の問い合わせで、セッションがどのリンクに依存するかが要るとき |
 | PIM / MPLS-LDP / Segment Routing | ADR-0005 D3-2 | その構成を書く必要が出たとき |
 | QoS (RoCE などの AI 用途) | ADR-0005 D3-2 | 運用設定として範囲外。AI 向けのファブリックで要るときに範囲を見直す |
+| L3 IF の secondary IP (`ip_secondary` など。ADR-0033 の候補) | [ADR-0031](0031-netbox-adapter-contract.md) D11 L3 (1.0 では NetBox の secondary IP を捨てて報告する) | キャンパス・PE・ファイアウォールのように secondary IP の多い構成を書く必要が出たとき。任意のフィールドとして 1.x で足せる |
+| L3 IF の IP の重複の検査 (ADR-0034 の候補) | [ADR-0031](0031-netbox-adapter-contract.md) D11 L4 | 冗長の記述なしに同じ IP の SVI が複数ある誤りを拾いたくなったとき。severity・VRF をまたぐ扱い・SVI だけか L3 IF 全般かを決める。既存の `ip` に 1.x で足せるのは warning まで (ADR-0027 D3) |

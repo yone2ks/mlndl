@@ -1,0 +1,63 @@
+# b2-collide — VC で IF 名が衝突する機器 (mgmt0 / Mgmt0 が両メンバーに)
+#
+# 入力: b2-collide.netbox.json
+#
+# S6-2 の規約 (ADR-0032 D6):
+#   - IF の name に衝突があれば <name>-fpc<vc_position> に書き換える
+#   - 報告に「VC で名前を変更した」(inferred) を出す
+#   - ADR-0011 D3 「name は機器上の名前そのまま」の例外として明示する
+#
+# 仮に置いた判断:
+#   - mgmt0 と Mgmt0 は大小が違うだけの別 IF。mlndl の name は str 比較で別名として扱える。
+#     ただし NetBox に 2 つの mgmt IF が別の PK で入っていて、同じ機器 (VC 畳み後) に (mgmt0, Mgmt0) と
+#     大小違いの 2 エントリが載るのが運用として意味があるかは別の話。ここでは改名の規約を 4 エントリ
+#     すべてに均一に適用して書いた
+#   - id の正規化で ADR-0002 D1 の「英小文字」に落とすので、mgmt0-fpc0 と mgmt0-fpc1 は id では区別できるが
+#     name は大小区別のまま残る (Mgmt0 の方)
+#
+# 想定: valid。ただし「同じ機器に大小違いの 2 エントリ」が意味的に valid かは別の論点 (下の書きにくかった点)
+#
+# アダプター報告:
+#   inferred:
+#     - {source: {model: dcim.interface, pk: 101}, target: {entity: layer1.interface, id: acc-02-mgmt0-fpc0}, code: vc-rename, message: "VC で (acc-02, mgmt0) が衝突したため name を mgmt0-fpc0 に変更した"}
+#     - {source: {model: dcim.interface, pk: 102}, target: {entity: layer1.interface, id: acc-02-mgmt0-fpc0-2}, code: vc-rename, message: "同じ機器で大小違いの mgmt0 / Mgmt0 がある。id 側も -2 で分けた (PK 102 側)"}
+#     - {source: {model: dcim.interface, pk: 201}, target: {entity: layer1.interface, id: acc-02-mgmt0-fpc1}, code: vc-rename, message: "VC で (acc-02, mgmt0) が衝突したため name を mgmt0-fpc1 に変更した"}
+#     - {source: {model: dcim.interface, pk: 202}, target: {entity: layer1.interface, id: acc-02-mgmt0-fpc1-2}, code: vc-rename, message: "PK 202 側"}
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-b2-collide
+  description: Pass B b2-collide — VC で IF 名の衝突を <name>-fpc<vc_position> で解く
+  network_types: [l1-physical, l3-unicast]
+  netbox:
+    source_refs:
+      acc-02:
+        - {type: dcim.virtualchassis, pk: 1}
+        - {type: dcim.device, pk: 2, note: "master, vc_position 0"}
+        - {type: dcim.device, pk: 3, note: "member, vc_position 1"}
+      acc-02-mgmt0-fpc0:   [{type: dcim.interface, pk: 101}]
+      acc-02-mgmt0-fpc0-2: [{type: dcim.interface, pk: 102, note: "Mgmt0 (大小違い)"}]
+      acc-02-mgmt0-fpc1:   [{type: dcim.interface, pk: 201}]
+      acc-02-mgmt0-fpc1-2: [{type: dcim.interface, pk: 202}]
+
+layer1:
+  nodes:
+    - {id: acc-02, name: acc-02, role: access, implementation: physical,
+       device_type: juniper-junos, labels: {site: east-acc}}
+
+  interfaces:
+    - {id: acc-02-mgmt0-fpc0,   node: acc-02, name: mgmt0-fpc0}
+    - {id: acc-02-mgmt0-fpc0-2, node: acc-02, name: Mgmt0-fpc0}
+    - {id: acc-02-ge-0-0-0,     node: acc-02, name: ge-0/0/0}
+
+    - {id: acc-02-mgmt0-fpc1,   node: acc-02, name: mgmt0-fpc1}
+    - {id: acc-02-mgmt0-fpc1-2, node: acc-02, name: Mgmt0-fpc1}
+    - {id: acc-02-ge-1-0-0,     node: acc-02, name: ge-1/0/0}
+
+layer3:
+  interfaces:
+    - {id: acc-02-mgmt0-fpc0-l3, node: acc-02, name: mgmt0-fpc0, ip: 192.0.2.11/24,
+       attaches_to: {interface: acc-02-mgmt0-fpc0}}
+    - {id: acc-02-mgmt0-fpc1-l3, node: acc-02, name: mgmt0-fpc1, ip: 192.0.2.12/24,
+       attaches_to: {interface: acc-02-mgmt0-fpc1}}

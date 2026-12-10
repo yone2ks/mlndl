@@ -1,0 +1,103 @@
+# a2 — NetBox のコアから写せる部分だけ
+#
+# 確かめたいこと: EVPN ファブリックのうち、NetBox のコアに情報があるものだけを書いたらどうなるか。
+# どれだけ足りないか、足りないものを書かずに残しておけるか (p0-model-map §1 の 2 で挙げた 6 つの不足)
+#
+# 仮に置いた判断:
+#   - L2VPN (`vxlan-evpn`) の identifier を VNI として写した (L2VNI の vni)。VLAN との結び付きは L2VPNTermination から
+#   - SVI は書いた。VLAN との結び付きは **書かない** (推定で埋めない)。NetBox の `virtual` IF の `untagged_vlan`
+#     から推定する案もあるが、ADR-0011 D11 で名前での推定を禁じた方針と揃えて、公式の関係でない手がかりは
+#     使わないことにした。結果: attaches_to のない L3 IF になる (`unattached`)。ndl-viz からは SVI に見えない
+#   - VTEP は **書けない**。したがって VXLAN (L2VNI) のエントリは `vteps:` が埋まらず、必須 (ADR-0028 D3) の
+#     検査で error になる。ここでは L2VPN のエントリを VXLAN に写さずに捨てた。結果: VXLAN の情報が失われる
+#   - Ethernet Segment (MLAG のペア) も書けない。leaf 2 台の bond1 が MLAG だと NetBox では読めないので、
+#     普通の機器 1 台の LAG に見える。サーバーからは別々の LAG に見える (実際は MLAG だが推定しない)
+#   - anycast gateway は書かない (`gateway_redundancy` なし)。NetBox の IP の `role: anycast` は手がかりだが、
+#     mlndl の意味 (全ノードで同じ ip) と一致する保証はない (A7 の論点)
+#   - L3VNI (VRF ↔ L3VNI) は NetBox に対応するフィールドがないので書かない
+#   - 結果的に、2 つの leaf の vlan100 (SVI) に同じ IP (172.16.100.1/24) を書くと、anycast gateway の
+#     書き方 (`gateway_redundancy: [{mode: anycast_gateway}]`) がないと、同じサブネットで同じ IP が 2 ノードに
+#     ある構成が検査でどう扱われるかが仕様に書いていない (新しい論点 — 下の「書きにくかった点」)
+#
+# 想定: **error が複数出る** 版。Pass B で確かめる:
+#   - サーバーの bond1 が leaf-01 と leaf-02 の両方に存在するが、両方の bond1 に同じサーバーの別の IF が
+#     繋がるだけで、ES なしでは「サーバーから見て 1 つの LAG」にならない。LAG に属するメンバー IF の対向が
+#     別々の機器 (サーバー) にあるのは、NetBox では valid。mlndl ではどう映るか
+#   - サーバー側の 2 つの IF は LAG を組んでいるはず (実機の bond) が、NetBox には出ていないので書かない
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-a2-core-only
+  description: What can be written from NetBox core alone (without supplements)
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - {id: east-spine-01, role: spine,  implementation: physical, device_type: cumulus_linux, labels: {site: east, tenant: tenant-a}}
+    - {id: east-leaf-01,  role: leaf,   implementation: physical, device_type: cumulus_linux, labels: {site: east, tenant: tenant-a}}
+    - {id: east-leaf-02,  role: leaf,   implementation: physical, device_type: cumulus_linux, labels: {site: east, tenant: tenant-a}}
+    - {id: east-srv-01,   role: server, implementation: physical, device_type: linux,         labels: {site: east, tenant: tenant-a}}
+
+  interfaces:
+    - {id: east-spine-01-swp1, node: east-spine-01, name: swp1}
+    - {id: east-spine-01-swp2, node: east-spine-01, name: swp2}
+
+    - {id: east-leaf-01-swp51, node: east-leaf-01, name: swp51}
+    - {id: east-leaf-01-swp49, node: east-leaf-01, name: swp49}
+    - {id: east-leaf-01-swp1,  node: east-leaf-01, name: swp1}
+
+    - {id: east-leaf-02-swp51, node: east-leaf-02, name: swp51}
+    - {id: east-leaf-02-swp49, node: east-leaf-02, name: swp49}
+    - {id: east-leaf-02-swp1,  node: east-leaf-02, name: swp1}
+
+    - {id: east-srv-01-ens1, node: east-srv-01, name: ens1}
+    - {id: east-srv-01-ens2, node: east-srv-01, name: ens2}
+
+  links:
+    - {id: link-east-spine-01-leaf-01, endpoints: [east-spine-01-swp1, east-leaf-01-swp51], link_speed: 25G}
+    - {id: link-east-spine-01-leaf-02, endpoints: [east-spine-01-swp2, east-leaf-02-swp51], link_speed: 25G}
+    - {id: link-east-leaf-01-leaf-02,  endpoints: [east-leaf-01-swp49, east-leaf-02-swp49], link_speed: 25G, link_role: peer-link}
+    - {id: link-east-leaf-01-srv-01,   endpoints: [east-leaf-01-swp1,  east-srv-01-ens1],   link_speed: 25G}
+    - {id: link-east-leaf-02-srv-01,   endpoints: [east-leaf-02-swp1,  east-srv-01-ens2],   link_speed: 25G}
+
+  lags:
+    - {id: lag-east-leaf-01-bond1, node: east-leaf-01, name: bond1, members: [east-leaf-01-swp1]}
+    - {id: lag-east-leaf-02-bond1, node: east-leaf-02, name: bond1, members: [east-leaf-02-swp1]}
+    # サーバーの bond1 は NetBox に出ていないので書かない
+
+  # ethernet_segments: (書けない)
+
+layer2:
+  vlans:
+    - {id: vlan-100, vlan_id: 100, name: app,
+       access_ports: [{lag: lag-east-leaf-01-bond1}, {lag: lag-east-leaf-02-bond1}]}
+    - {id: vlan-200, vlan_id: 200, name: db}   # どこにもポートがない (NetBox でもポートに載っていない)
+
+  # vteps: (NetBox にない)
+  # vxlans: (vteps がないと L2VNI は書けない。ADR-0028 D3 で vteps は 1 つ以上必須)
+
+layer3:
+  vrfs:
+    - {id: vrf-default}
+    - {id: vrf-tenant-a, rd: "65001:100", route_targets: {import: ["65001:100"], export: ["65001:100"]}}
+
+  interfaces:
+    # ループバック
+    - {id: east-spine-01-lo, node: east-spine-01, name: lo, ip: 10.0.0.1/32}
+    - {id: east-leaf-01-lo,  node: east-leaf-01,  name: lo, ip: 10.0.0.11/32}
+    - {id: east-leaf-02-lo,  node: east-leaf-02,  name: lo, ip: 10.0.0.12/32}
+
+    # underlay P2P
+    - {id: east-spine-01-swp1-l3, node: east-spine-01, name: swp1, ip: 10.1.0.0/31, attaches_to: {interface: east-spine-01-swp1}}
+    - {id: east-spine-01-swp2-l3, node: east-spine-01, name: swp2, ip: 10.1.0.2/31, attaches_to: {interface: east-spine-01-swp2}}
+    - {id: east-leaf-01-swp51-l3, node: east-leaf-01,  name: swp51, ip: 10.1.0.1/31, attaches_to: {interface: east-leaf-01-swp51}}
+    - {id: east-leaf-02-swp51-l3, node: east-leaf-02,  name: swp51, ip: 10.1.0.3/31, attaches_to: {interface: east-leaf-02-swp51}}
+
+    # SVI: NetBox の virtual IF をそのまま L3 IF にしたが、VLAN との結び付きがない (attaches_to なし)。
+    # mlndl では「どれにも載らない L3 IF」になる (unattached)。ndl-viz からは SVI に見えない
+    - {id: east-leaf-01-vlan100, node: east-leaf-01, name: vlan100, ip: 172.16.100.1/24, vrf: vrf-tenant-a}
+    - {id: east-leaf-02-vlan100, node: east-leaf-02, name: vlan100, ip: 172.16.100.1/24, vrf: vrf-tenant-a}
+    # ↑ 2 ノードに同じ IP 172.16.100.1/24 を書いている。anycast gateway (gateway_redundancy)
+    #   を書かないと、ふつうの IP 重複として読めてしまう。ゲートウェイ冗長の検査が、
+    #   anycast_gateway 以外で SVI 間の IP 重複を error にするかは仕様で明記されていない

@@ -1,0 +1,59 @@
+# NetBox のアダプター (mlndl-netbox) が出す形の見本 (ADR-0031 D6、ADR-0032)
+# - meta.netbox は meta の未知のキーとして通る (ADR-0027 D7)
+# - labels.site は Site の slug、表示名は meta.netbox.sites
+# - VC を 1 台に畳み、同じ名前の IF だけ <name>-member<vc_position> に改名した
+# - 補足で VLAN に結んでいない SVI (Vlan100) は info だけで、--strict でも落ちない (ADR-0031 D11)
+ndl_version: "1.0"
+
+meta:
+  name: netbox-export-sample
+  netbox:
+    source_refs:
+      core1:
+        - {model: dcim.device, pk: 101}
+        - {model: dcim.device, pk: 102}
+      core1-mgmt0-member1:
+        - {model: dcim.interface, pk: 2001}
+      core1-mgmt0-member1-l3:
+        - {model: dcim.interface, pk: 2001}
+      core1-mgmt0-member2:
+        - {model: dcim.interface, pk: 2101}
+      core1-vlan100:
+        - {model: dcim.interface, pk: 2003}
+      core1-xe-0-0-1:
+        - {model: dcim.interface, pk: 2002}
+      edge1:
+        - {model: dcim.device, pk: 201}
+      edge1-ge-0-0-0:
+        - {model: dcim.interface, pk: 3001}
+      link-core1-edge1:
+        - {model: dcim.cable, pk: 501}
+      vlan-100:
+        - {model: ipam.vlan, pk: 11}
+    sites:
+      osaka-dc: "Osaka DC"
+      tokyo-dc: "Tokyo DC"
+
+layer1:
+  nodes:
+    - {id: core1, name: core1-vc, role: core, implementation: physical, device_type: juniper_junos, labels: {site: tokyo-dc}}
+    - {id: edge1, name: edge1, role: border, implementation: physical, device_type: juniper_junos, labels: {site: osaka-dc}}
+  interfaces:
+    - {id: core1-mgmt0-member1, node: core1, name: Mgmt0-member1}
+    - {id: core1-mgmt0-member2, node: core1, name: Mgmt0-member2}
+    - {id: core1-xe-0-0-1, node: core1, name: xe-0/0/1}
+    - {id: edge1-ge-0-0-0, node: edge1, name: ge-0/0/0}
+  links:
+    - id: link-core1-edge1
+      endpoints: [core1-xe-0-0-1, edge1-ge-0-0-0]
+      link_speed: 10G
+      description: "CID-12345 / via PP-A1/1"
+
+layer2:
+  vlans:
+    - {id: vlan-100, vlan_id: 100, name: app, trunk_ports: [{interface: core1-xe-0-0-1}]}
+
+layer3:
+  interfaces:
+    - {id: core1-mgmt0-member1-l3, node: core1, name: Mgmt0-member1, ip: 192.0.2.11/24, attaches_to: {interface: core1-mgmt0-member1}}
+    - {id: core1-vlan100, node: core1, name: Vlan100, ip: 10.100.0.1/24}

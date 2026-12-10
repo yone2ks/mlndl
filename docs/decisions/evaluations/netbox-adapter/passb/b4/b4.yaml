@@ -1,0 +1,93 @@
+# b4 — anycast gateway の判定 (S8)
+#
+# 入力: b4.netbox.json
+#
+# S8 の規約 (ADR-0032 D8):
+#   anycast_gateway に写す条件 =
+#     (1) IP の role: anycast かつ
+#     (2) 同じ IP が複数の IF に付いている
+#   片方だけなら捨てて報告 (NetBox の公式の値を素直に読む)
+#
+# 4 ケースの写り方:
+#   (a) 陽性 (vlan100, 172.16.100.1/24): 2 台 × role: anycast × 同じ IP → anycast_gateway に写す
+#   (b) 陰性 1 (vlan200, 172.16.200.1/24): 1 台だけ。role: anycast だけでは判定しない → ふつうの IP で出す + 報告 (dropped の anycast hint)
+#   (c) 陰性 2 (vlan300, 172.16.30.1/24): 2 台で同じ IP だが role なし → 推定しない → ふつうの IP で出す
+#                                        → mlndl の validator で「SVI 間の IP 重複」が検査されないので
+#                                          何も出ない (別 ADR 候補 L4 の根拠)。アダプターは inferred なしで
+#                                          そのまま出す
+#   (d) 紛らわしい (lo, 10.0.100.1/32): loopback に anycast IP。IF の種類 (lo) と SVI でないことから
+#                                     anycast_gateway ではなく VTEP の共有アドレスとして補足 YAML で扱う
+#
+# SVI と VLAN の結び付き (attaches_to: {vlan: ...}) は NetBox の公式関係ではない。b5 で扱うので
+# b4 では省略 (ADR-0032 D1 の「名前から推定しない」の原則どおり attaches_to を外して書くと、
+# mlndl の「SVI の紐づけ忘れ」warning が出る。ここは b5 で拾う論点なので省略)。
+#
+# ただし gateway_redundancy は書く。gateway_redundancy の anycast 検査は「同じ単位 (L2VNI または VLAN)
+# のすべての SVI で ip が一致」なので、attaches_to がないと検査の対象が決まらない。
+# → 書きにくかった点 (下の feedback) に明記
+#
+# 想定:
+#   - (a) valid (anycast_gateway 一致)
+#   - (c) warning なし (SVI 間の IP 重複を検査しないため)
+#   - (d) valid (VTEP の共有アドレス)
+#
+# アダプター報告:
+#   inferred:
+#     - {source: {model: ipam.ipaddress, pks: [1010, 1011]}, target: {entity: layer3.interface.gateway_redundancy, ids: [east-leaf-01-vlan100, east-leaf-02-vlan100]}, code: anycast-gw-from-role, message: "role: anycast + 同じ IP が 2 IF に → anycast_gateway に写した (S8)"}
+#   dropped:
+#     - {source: {model: ipam.ipaddress, pk: 1020}, target: null, code: anycast-single, message: "vlan200: role: anycast だが 1 IF だけ。anycast_gateway に写せない。IP はふつうの SVI として出した"}
+#   notes:
+#     - {code: anycast-hint-missing, message: "vlan300: 2 IF で同じ IP だが role: anycast がない。推定しない (ADR-0011 D11 の名前推定の禁止と同じ趣旨)"}
+#     - {code: anycast-lo-for-vtep, message: "lo の anycast IP (10.0.100.1/32) は VTEP の共有アドレスとして補足 YAML (b6 を参照) で扱う"}
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-b4
+  description: Pass B b4 — anycast gateway の判定 (S8) の 4 ケース
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - {id: east-leaf-01, role: leaf, implementation: physical, device_type: cumulus-linux, labels: {site: east}}
+    - {id: east-leaf-02, role: leaf, implementation: physical, device_type: cumulus-linux, labels: {site: east}}
+  # b4 はアドレス判定だけに絞るので L1 IF・リンクは書かない (SVI は {vlan:} で載る)
+
+layer2:
+  vlans:
+    - {id: vlan-100, vlan_id: 100, name: app}
+    - {id: vlan-200, vlan_id: 200, name: db}
+    - {id: vlan-300, vlan_id: 300, name: web}
+
+layer3:
+  vrfs:
+    - {id: vrf-default}
+    - {id: vrf-tenant-a, rd: "65001:100",
+       route_targets: {import: ["65001:100"], export: ["65001:100"]}}
+
+  interfaces:
+    # (a) 陽性 — anycast gateway
+    - {id: east-leaf-01-vlan100, node: east-leaf-01, name: vlan100,
+       attaches_to: {vlan: vlan-100}, ip: 172.16.100.1/24, vrf: vrf-tenant-a,
+       gateway_redundancy: [{mode: anycast_gateway}]}
+    - {id: east-leaf-02-vlan100, node: east-leaf-02, name: vlan100,
+       attaches_to: {vlan: vlan-100}, ip: 172.16.100.1/24, vrf: vrf-tenant-a,
+       gateway_redundancy: [{mode: anycast_gateway}]}
+
+    # (b) 陰性 1 — role: anycast だが単独。ふつうの SVI として出した (ユーザーは NetBox で意図を直す必要あり)
+    - {id: east-leaf-01-vlan200, node: east-leaf-01, name: vlan200,
+       attaches_to: {vlan: vlan-200}, ip: 172.16.200.1/24, vrf: vrf-tenant-a}
+
+    # (c) 陰性 2 — 2 台で同じ IP だが role なし。推定しない。ふつうの SVI として出した
+    #    → mlndl は SVI 間の IP 重複を今は検査しないので warning は出ない (別 ADR 候補 L4)
+    - {id: east-leaf-01-vlan300, node: east-leaf-01, name: vlan300,
+       attaches_to: {vlan: vlan-300}, ip: 172.16.30.1/24, vrf: vrf-tenant-a}
+    - {id: east-leaf-02-vlan300, node: east-leaf-02, name: vlan300,
+       attaches_to: {vlan: vlan-300}, ip: 172.16.30.1/24, vrf: vrf-tenant-a}
+
+    # (d) loopback の anycast IP。gateway_redundancy ではなく VTEP の共有アドレス
+    - {id: east-leaf-01-lo, node: east-leaf-01, name: lo, ip: 10.0.0.11/32}
+    - {id: east-leaf-02-lo, node: east-leaf-02, name: lo, ip: 10.0.0.12/32}
+
+# VTEP の共有アドレスは補足 YAML (b6 に移し、ここでは書かない)。
+# 書くと L2VNI がいないのに VTEP だけがあることになる (L2VNI の vteps 必須との整合)

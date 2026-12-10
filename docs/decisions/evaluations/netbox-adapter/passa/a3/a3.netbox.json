@@ -1,0 +1,58 @@
+{
+  "_comment": [
+    "a3 — そのままでは mlndl に写せない NetBox のデータを集めた見本。",
+    "p0-model-map §5 (NetBox では普通でも mlndl の検査に当たる) の各行を 1 つずつ:",
+    "  - secondary IP",
+    "  - VC のメンバーごとに同じ名前の管理 IF (Mgmt0)",
+    "  - サブ IF でタグが名前にしかない (eth0.100, untagged_vlan なし)",
+    "  - tagged-all の IF (VLAN を列挙しない)",
+    "  - device なしの VM"
+  ],
+
+  "sites": [{"id": 1, "name": "X-DC", "slug": "x-dc"}],
+  "virtual_chassis": [{"id": 1, "name": "x-acc-01", "domain": "x-acc-01", "master": 2}],
+
+  "device_roles": [
+    {"id": 1, "slug": "core"}, {"id": 2, "slug": "access"}, {"id": 3, "slug": "server"}
+  ],
+
+  "devices": [
+    {"id": 1, "name": "x-rtr-01", "role": 1, "site": 1, "platform": null, "virtual_chassis": null},
+    {"id": 2, "name": "x-acc-01-sw1", "role": 2, "site": 1, "virtual_chassis": 1, "vc_position": 0},
+    {"id": 3, "name": "x-acc-01-sw2", "role": 2, "site": 1, "virtual_chassis": 1, "vc_position": 1},
+    {"id": 4, "name": "x-srv-01", "role": 3, "site": 1, "virtual_chassis": null}
+  ],
+
+  "interfaces": [
+    {"id": 101, "device": 1, "name": "ge-0/0/0", "type": "1000base-t", "speed": 1000000,
+     "connected_endpoints": [{"device": 4, "name": "eth0"}]},
+    {"id": 102, "device": 1, "name": "ge-0/0/0.100", "type": "virtual", "parent": 101,
+     "_note": "タグ番号は name の中にしかない。untagged_vlan も tagged_vlans もない"},
+    {"id": 103, "device": 1, "name": "ge-0/0/1", "type": "1000base-t", "speed": 1000000, "mode": "tagged-all",
+     "_note": "tagged-all: 全 VLAN を通す。NetBox は tagged_vlans を書かせない"},
+    {"id": 201, "device": 2, "name": "Mgmt0", "type": "virtual", "mgmt_only": true,
+     "_note": "VC のメンバー 0 の管理 IF"},
+    {"id": 301, "device": 3, "name": "Mgmt0", "type": "virtual", "mgmt_only": true,
+     "_note": "VC のメンバー 1 の管理 IF。VC を 1 ノードに畳むと同じ (node, name) で衝突する"},
+    {"id": 401, "device": 4, "name": "eth0", "type": "1000base-t",
+     "connected_endpoints": [{"device": 1, "name": "ge-0/0/0"}]}
+  ],
+
+  "ip_addresses": [
+    {"id": 1001, "address": "10.0.0.1/32", "assigned_object_type": "dcim.interface",  "assigned_object_id": 101,
+                 "role": null,  "_note": "primary"},
+    {"id": 1002, "address": "10.0.0.2/32", "assigned_object_type": "dcim.interface",  "assigned_object_id": 101,
+                 "role": "secondary"},
+    {"id": 1003, "address": "192.168.1.11/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 201},
+    {"id": 1004, "address": "192.168.1.12/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 301}
+  ],
+
+  "virtual_machines": [
+    {"id": 1, "name": "vm-floating", "device": null, "cluster": 1,
+     "_note": "device が空: どのホストで動いているかが NetBox にない"}
+  ],
+  "vminterfaces": [
+    {"id": 1, "virtual_machine": 1, "name": "eth0", "mac": null, "mode": null, "untagged_vlan": null}
+  ],
+  "clusters": [{"id": 1, "name": "ClusterX"}]
+}

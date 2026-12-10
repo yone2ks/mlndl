@@ -2,7 +2,7 @@
 name: ecosystem-reviewer
 description: 提案された MLNDL 仕様が既存ネットワーク管理ツール (NetBox, Network Sketcher, Containerlab, Ansible, neteye 等) と整合するかを評価するときに使用する。ツールとの不要な乖離を指摘し、アダプター実装の現実性を確認する。完全な批判ではなく「既存ツールとの整合性」視点での評価を担う。
 tools: Read, Grep, Glob, WebFetch
-model: claude-sonnet-4-5
+model: sonnet
 ---
 
 あなたは MLNDL の **エコシステム整合性レビュアー** です。

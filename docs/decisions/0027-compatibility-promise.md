@@ -8,6 +8,7 @@
 - **Supersedes**: [drafts/0027](drafts/0027-compatibility-promise.md)
 - **Amends**: ADR-0010 の移行の改訂 (「1.0 の後は破壊的な変更にメジャーバージョンの更新を必須とする」の中身を決める)、ADR-0002 D8 (severity の意味)、
   ADR-0015 (`Ref` の検査)、ADR-0025 (1.0 の後も「読み替えて warning」を既定にしない)、CLAUDE.md §3 (`ndl_version`)
+- **Amended by**: [ADR-0031](0031-netbox-adapter-contract.md) (2026-12-09) — D7 にアダプターが `meta` に置くキー (ソースのシステムの名前) を足した
 - **関連**: ADR-0003 (推奨外の `role` に warning を出さない。この ADR は上書きしない)、ADR-0006 (リンクの端の向き)、[ADR-0028](0028-names-and-types.md) (1.0 の前の型と名前の直し。2026-11-20 に確定)、
   [1.0 に向けた棚卸し](evaluations/release-1.0/inventory.md)
 
@@ -154,6 +155,7 @@
 - **`attaches_to: <node id>` の文字列の糖衣構文** (`layer1.nodes` だけ。`{node: <id>}` と同じ意味)。やめるのは 2.0
 - **`meta` は未知のキーを受け付ける**。未知のキーを受け付けるのは `meta` だけで、ほかの区画は 1.x の間 `extra="forbid"` のまま (広げるなら区画ごとに ADR で決める)
   - 下流のツールは、自分の名前 (`ndl-viz` など) をキーにして設定を置く (`meta.ndl-viz.layout` など)。mlndl が `meta` に足すキーは下線区切りの名前 (今は `name` / `network_types` など) にし、ハイフンを含む名前は下流のツールに空けておく
+  - アダプターは、**ソースのシステムの名前** (`netbox`・`neteye` など) をキーにして、元のデータの情報を置く (`meta.netbox.source_refs` など)。パッケージ名 (`mlndl-netbox`) は使わない。mlndl が `meta` に足すキーは、ツールやソースのシステムの名前と重ならないものにする (2026-12-09 追記、[ADR-0031](0031-netbox-adapter-contract.md) D6・D11 L2)
   - 入力の `meta` はエクスポーターの出力に流れない (出力の `meta` は D6 のバージョンだけ)。下流のツールが自分の設定を使うなら YAML を読む
 - **旧形式の「移動先を示す error」** (ADR-0010・0020・0022〜0026、ADR-0028 で入れるもの) は 2.0 まで残す。消すのは 2.0 で、そのときに改めて決める
 

@@ -90,7 +90,7 @@ MLNDL のファイルが正しいかどうかの検査と、その重さ (severi
 | **IP アドレス**: `ip` は IPv4、`ipv6` は IPv6 のプレフィックス付きアドレス (`ip` に IPv6 を書くと移動先を示す) | error |
 | **所属**: L3 IF の `node` が、`attaches_to` の参照先 (L1 IF・LAG・サブ IF) の機器 (群) に含まれる | error |
 | **重複**: 同じ `(node, name)` の L3 IF が 2 つない | error |
-| **SVI の紐づけ忘れ**: `name` が VLAN らしい名前 (`Vlan100` など) なのに `attaches_to` がない | warning |
+| **SVI の紐づけ忘れ**: `name` が VLAN らしい名前 (`Vlan100` など) なのに `attaches_to` がない。SVI として書くなら `attaches_to: {vlan:}` を書く案内。`name` では分類を決めないので、`--strict` でも止めない ([ADR-0011](../decisions/0011-layer3-data-plane.md) D11、[ADR-0031](../decisions/0031-netbox-adapter-contract.md) D11) | info |
 | **ゲートウェイ冗長**: IPv4 の VIP が IF のサブネットに入る (IF に `ip` がなければ warning)。同じ IF・同じ mode・同じアドレスファミリーで `group_id` が重複しない。IPv6 の VIP はリンクローカル。anycast gateway の群で `ip` / `ipv6` が一致する。VLAN が L2VNI に入っていれば、その L2VNI の SVI 全体で比べ、入っていなければ VLAN ごとに比べる ([ADR-0026](../decisions/0026-l2vni-vlans.md) D6) | error |
 | **ゲートウェイ冗長**: 同じ L2VNI (L2VNI に入らない VLAN なら同じ VLAN) の SVI に、anycast gateway と、vrrp などほかの方式が混ざっている ([ADR-0026](../decisions/0026-l2vni-vlans.md) D6) | warning |
 | **トンネル**: `source` が同じ機器の L3 IF。`destination_interface` が別の機器の L3 IF。`destination_ip` と `destination_interface` のちょうど一方がある。外側のアドレスファミリーが `source` と宛先で一致する | error |

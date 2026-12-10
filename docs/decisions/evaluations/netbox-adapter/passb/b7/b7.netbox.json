@@ -1,0 +1,39 @@
+{
+  "_comment": [
+    "b7 — device が空の VM (S10)。ADR-0032 D11 の 2 パターン:",
+    "  (a) device 空、cluster あり → ノードだけ作って attaches_to なし、報告に残す",
+    "  (b) device 空、cluster もない → 捨てて報告",
+    "",
+    "参考用に (c) device も cluster もある VM も入れる (正常ケース)"
+  ],
+
+  "sites": [{"id": 1, "name": "East Fabric", "slug": "east"}],
+
+  "device_roles":  [{"id": 1, "slug": "hypervisor"}],
+  "platforms":     [{"id": 2, "slug": "vmware-esxi"}, {"id": 3, "slug": "linux"}],
+  "clusters":      [{"id": 1, "name": "ClusterEast", "type": "vmware-vsphere"}],
+
+  "devices": [
+    {"id": 1, "name": "east-esxi-01", "role": 1, "site": 1, "platform": 2, "cluster": 1}
+  ],
+
+  "virtual_machines": [
+    {"id": 1, "name": "vm-anchored", "device": 1, "cluster": 1,
+     "_note": "(c) 正常。device と cluster 両方ある"},
+    {"id": 2, "name": "vm-floating", "device": null, "cluster": 1,
+     "_note": "(a) device 空、cluster あり。ノードだけ作る"},
+    {"id": 3, "name": "vm-orphan",   "device": null, "cluster": null,
+     "_note": "(b) device も cluster もない。捨てる"}
+  ],
+
+  "vminterfaces": [
+    {"id": 1, "virtual_machine": 1, "name": "eth0"},
+    {"id": 2, "virtual_machine": 2, "name": "eth0"},
+    {"id": 3, "virtual_machine": 3, "name": "eth0"}
+  ],
+
+  "ip_addresses": [
+    {"id": 1001, "address": "10.1.0.11/24", "assigned_object_type": "virtualization.vminterface", "assigned_object_id": 1},
+    {"id": 1002, "address": "10.1.0.12/24", "assigned_object_type": "virtualization.vminterface", "assigned_object_id": 2}
+  ]
+}

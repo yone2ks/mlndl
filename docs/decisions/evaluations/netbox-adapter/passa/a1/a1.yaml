@@ -1,0 +1,127 @@
+# a1: 1 サイトの最小の見本 (NetBox → mlndl)。隣の a1.netbox.json を元に、人の手で書いた。
+#
+# 確かめたいこと:
+#   1. NetBox の Device・VLAN・Cable・LAG・Circuit・VRF・IP を、推定なしで書けるか (p0-model-map §2 B1〜B5, B7, B10, B14)
+#   2. パッチパネルを `connected_endpoints` で畳み込み、経路を description に書く書き方 (B4)
+#   3. Virtual Chassis (sw1 / sw2) を 1 つの L1 ノードにまとめる (B3)
+#   4. 事業者回線 (Circuit + Provider Network) の書き方 (ADR-0017 D3)
+#   5. VLAN Group が違い同じ vid がある場合の id (p0-model-map §4 の 4)
+#
+# 仮に置いた判断 (Pass A に送る論点):
+#   - [A5] `labels.site` の値は NetBox の Site の **slug** (`east-dc`) にした。name (`East DC`) にすると id の文法に合わない。
+#     実データでは slug のほうが一意で推奨の軸名にそろえやすい
+#   - [B2] `device_type` は NetBox の **Platform** (`juniper_junos`) から。Platform が空なら DeviceType にフォールバックする想定
+#   - [B3] VC の L1 ノードの id は VC の `domain` (`east-acc-01`)。IF の id は VC のノード id に、Juniper の `ge-0/0/1` を
+#     ハイフンで正規化した `ge-0-0-1` を付けた (`east-acc-01-ge-0-0-1`)。vc_position は IF 名に入っているので id に入れない
+#   - [B4] trace の経路は `description` に 1 行で書く。書式は決めない (ADR-0017 D4)
+#   - [B7] VLAN Group が違い同じ vid がある場合、id に Group の slug を混ぜる (`vlan-10-east-dc-core`)。NetBox では別の Group
+#     なら同じ vid を持てるので衝突を避ける。ポートに割り当てられていない VLAN (wifi 側の vid 10) は書いた (アダプターの
+#     方針次第で捨ててもよい)。Pass A で id の付け方 (S5) と決める
+#   - [B5] NetBox の LAG に LACP の mode がないので、`lacp` は書かない (「書いていない」で足りる。ADR-0028 D4)
+#   - [B10] L1 IF と L3 IF を分ける。NetBox の 1 つの Interface → mlndl の L1 IF + L3 IF の 2 エントリ (source_refs の 1 対 N の例)
+#
+# 想定: valid。わざと error にしたデータは入れていない
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-a1
+  description: Pass A sample a1 — one site, patch-panel cable, LAG, VLAN, circuit
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - {id: east-core-01, name: east-core-01, role: core,   implementation: physical, device_type: juniper_junos, labels: {site: east-dc, tenant: tenant-a}}
+    - {id: east-core-02, name: east-core-02, role: core,   implementation: physical, device_type: juniper_junos, labels: {site: east-dc, tenant: tenant-a}}
+    # VC は 2 つの Device (sw1 / sw2) を 1 つの L1 ノードに畳んだもの
+    - {id: east-acc-01,  name: east-acc-01,  role: access, implementation: physical, device_type: juniper_junos, labels: {site: east-dc, tenant: tenant-a}}
+    - {id: east-srv-01,  name: east-srv-01,  role: server, implementation: physical, device_type: linux,         labels: {site: east-dc, tenant: tenant-a}}
+
+    # 事業者網 (ProviderNetwork)。箱の id には provider の slug を混ぜる (回線 ID は書かない)
+    - id: net-example-transit-internet
+      name: Example Transit internet
+      role: provider-network
+      description: IPv4 /30, 1 Gbps commit
+
+  interfaces:
+    # ── east-core-01 ──
+    - {id: east-core-01-ge-0-0-0, node: east-core-01, name: ge-0/0/0}
+    - {id: east-core-01-xe-0-0-0, node: east-core-01, name: xe-0/0/0}
+    - {id: east-core-01-xe-0-0-1, node: east-core-01, name: xe-0/0/1}
+    - {id: east-core-01-ge-0-0-3, node: east-core-01, name: ge-0/0/3}
+    # ── east-core-02 ──
+    - {id: east-core-02-ge-0-0-0, node: east-core-02, name: ge-0/0/0}
+    - {id: east-core-02-ge-0-0-1, node: east-core-02, name: ge-0/0/1}
+    # ── east-acc-01 (VC。name は NetBox のメンバー別の IF 名のまま。VC 内で一意) ──
+    - {id: east-acc-01-ge-0-0-1, node: east-acc-01, name: ge-0/0/1}
+    - {id: east-acc-01-ge-0-0-2, node: east-acc-01, name: ge-0/0/2}
+    - {id: east-acc-01-ge-0-0-5, node: east-acc-01, name: ge-0/0/5}
+    - {id: east-acc-01-ge-1-0-1, node: east-acc-01, name: ge-1/0/1}
+    # ── east-srv-01 ──
+    - {id: east-srv-01-eth0, node: east-srv-01, name: eth0}
+    # ── 事業者網の接続点 ──
+    - {id: net-example-transit-internet-east, node: net-example-transit-internet, name: east}
+
+  links:
+    # パッチパネル越し: trace() の端どうしの 1 本。経路は description (ADR-0005 D3-2)
+    - id: link-east-core-01-02
+      endpoints: [east-core-01-ge-0-0-0, east-core-02-ge-0-0-0]
+      link_speed: 1G
+      description: "via pp-mdf-a port 1 ↔ pp-mdf-b port 1"
+
+    # core-01 ↔ acc-01 の 2 本 (両側 LAG のメンバー)
+    - {id: link-east-core-01-acc-01-a, endpoints: [east-core-01-xe-0-0-0, east-acc-01-ge-0-0-1], link_speed: 10G}
+    - {id: link-east-core-01-acc-01-b, endpoints: [east-core-01-xe-0-0-1, east-acc-01-ge-0-0-2], link_speed: 10G}
+
+    # core-02 ↔ acc-01 の 1 本 (LAG ではない)
+    - {id: link-east-core-02-acc-01, endpoints: [east-core-02-ge-0-0-1, east-acc-01-ge-1-0-1], link_speed: 1G}
+
+    # server
+    - {id: link-east-acc-01-srv-01, endpoints: [east-acc-01-ge-0-0-5, east-srv-01-eth0], link_speed: 1G}
+
+    # 事業者網への回線。Circuit の cid は description に書く (ADR-0017 D4)
+    - id: link-east-core-01-internet
+      endpoints: [east-core-01-ge-0-0-3, net-example-transit-internet-east]
+      link_speed: 1G
+      description: "circuit CKT-EX-12345, 1 Gbps commit"
+
+  lags:
+    # NetBox の Interface `type: lag` と `lag` メンバーの関係を、機器ごとに 1 エントリで書く (ADR-0023)
+    - {id: lag-east-core-01-ae0, node: east-core-01, name: ae0, members: [east-core-01-xe-0-0-0, east-core-01-xe-0-0-1]}
+    - {id: lag-east-acc-01-ae0,  node: east-acc-01,  name: ae0, members: [east-acc-01-ge-0-0-1,  east-acc-01-ge-0-0-2]}
+
+layer2:
+  vlans:
+    # 同じ vid 10 が 2 つの VLAN Group にある。id に Group の slug を混ぜて区別する (仮の規則)。
+    # wifi の vid 10 はポートに割り当てられていないが、NetBox のエントリをそのまま写すと valid ではある
+    - {id: vlan-10-east-dc-core, vlan_id: 10, name: office,
+       trunk_ports: [{lag: lag-east-core-01-ae0}, {lag: lag-east-acc-01-ae0}, {interface: east-core-02-ge-0-0-1}, {interface: east-acc-01-ge-1-0-1}],
+       access_ports: [{interface: east-acc-01-ge-0-0-5}]}
+    - {id: vlan-20-east-dc-core, vlan_id: 20, name: voice,
+       trunk_ports: [{lag: lag-east-core-01-ae0}, {lag: lag-east-acc-01-ae0}]}
+    - {id: vlan-30-east-dc-core, vlan_id: 30, name: dmz,
+       trunk_ports: [{lag: lag-east-core-01-ae0}, {lag: lag-east-acc-01-ae0}]}
+    - {id: vlan-10-east-wifi, vlan_id: 10, name: wifi,
+       description: "No ports assigned in NetBox"}
+    # NetBox の IF の `untagged_vlan` + `mode: tagged` は VLAN のポートに `native: true` を入れる仕事だが、
+    # ここは 2 台のあいだで同じ VLAN (10) を access / trunk で両方出すだけでは `native` の区別が付かない。
+    # 仮に置いた判断: trunk 側 (LAG) には `native: true` を付けない。p0-model-map §3 では付ける案も記したが、
+    # access + trunk-native の両方に写すと、どの機器の設定を元に `native` を付けたかが読み取れない
+
+layer3:
+  vrfs:
+    - {id: vrf-default}
+    - {id: vrf-tenant-a, rd: "65001:1", route_targets: {import: ["65001:100"], export: ["65001:100"]}}
+
+  interfaces:
+    # ループバック (attaches_to なし)
+    - {id: east-core-01-lo0, node: east-core-01, name: lo0, ip: 10.0.0.1/32}
+    - {id: east-core-02-lo0, node: east-core-02, name: lo0, ip: 10.0.0.2/32}
+
+    # パッチパネル越しの P2P (/31)
+    - {id: east-core-01-ge-0-0-0-l3, node: east-core-01, name: ge-0/0/0, ip: 192.0.2.1/31, attaches_to: {interface: east-core-01-ge-0-0-0}}
+    - {id: east-core-02-ge-0-0-0-l3, node: east-core-02, name: ge-0/0/0, ip: 192.0.2.0/31, attaches_to: {interface: east-core-02-ge-0-0-0}}
+
+    # 事業者網への L3 IF (vrf-tenant-a)
+    - {id: east-core-01-ge-0-0-3-l3, node: east-core-01, name: ge-0/0/3, ip: 203.0.113.2/30, vrf: vrf-tenant-a,
+       attaches_to: {interface: east-core-01-ge-0-0-3}}

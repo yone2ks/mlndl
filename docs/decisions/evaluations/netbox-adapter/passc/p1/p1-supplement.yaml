@@ -1,0 +1,77 @@
+# p1-supplement.yaml — p1.netbox.json に重ねる補足
+#
+# 補足の 2 つの書き方:
+#   (1) netbox: 区画 — NetBox の対象 (model, pk) に mlndl の値を足す
+#       svi_bindings:          SVI の attaches_to を vlan に結ぶ
+#       subinterface_vlan_ids: サブ IF の vlan_id を上書き (NetBox の untagged_vlan を使わない)
+#       vc_unfold:             この VC は 1 ノードに畳まず、メンバーごとに分けて出す
+#   (2) mlndl と同じ区画名 — NetBox にない情報を新規で足す (VTEP など)、
+#       または NetBox 由来のエントリを id ごと全置換する
+#
+# 合成の規則:
+#   - 同じ id を NetBox 由来・補足の両方が作る場合 → 補足で全置換
+#   - 補足だけにある id (新規 id) → 追加
+#   - 補足が参照する NetBox の PK が IR にない場合 → fatal で止める
+#   - 区画名側 (全置換) と svi_bindings の両方が同じ SVI の attaches_to を決めるときは、
+#     区画名側が勝つ (ADR-0031 D8 の案 C、Pass B 統合)
+
+supplement_version: "mlndl-netbox-supplement/1"
+
+# ── (1) NetBox の対象に値を足す ─────────────────────────────────────
+netbox:
+  svi_bindings:
+    # vlan-100-wdc-prod に結ぶ SVI (leaf-01 と leaf-02 の Vlan100)
+    - {target: {model: dcim.interface, pk: 220}, vlan: vlan-100-wdc-prod}
+    - {target: {model: dcim.interface, pk: 320}, vlan: vlan-100-wdc-prod}
+    # vlan-200 に結ぶ SVI (leaf-01 と leaf-02 の Vlan200)
+    - {target: {model: dcim.interface, pk: 221}, vlan: vlan-200}
+    - {target: {model: dcim.interface, pk: 321}, vlan: vlan-200}
+
+  # サブ IF のタグ番号の上書き (今回は NetBox の untagged_vlan のとおりで上書きなし)
+  subinterface_vlan_ids: []
+
+  # 畳まない VC の name (今回は VC なし)
+  vc_unfold: []
+
+# ── (2) mlndl と同じ区画名で新規追加 / 全置換 ──────────────────────────
+#       NetBox のコアにない VTEP・L2VNI・L3VNI と、l3vni を足した vrf の全置換
+layer1:
+  ethernet_segments:
+    # MLAG のペアを 1 本に見せる (NetBox コアからは出ない。プラグインは標準の入力にしない Pass A S1)
+    - id: es-wdc-srv-01
+      members:
+        - {lag: lag-wdc-leaf-01-bond1}
+        - {lag: lag-wdc-leaf-02-bond1}
+
+layer2:
+  vteps:
+    # 2 leaf で共有する anycast 的な VTEP アドレス
+    - id: vtep-wdc-leaf-01-02
+      sources: [wdc-leaf-01-lo, wdc-leaf-02-lo]
+      address: 10.0.100.1/32
+      description: shared anycast VTEP for wdc-leaf-01 and wdc-leaf-02
+
+  vxlans:
+    # L2VNI。NetBox の L2VPN から vlans は分かるが vteps は補足が要る → id を揃えて全置換
+    - id: vni-10100
+      type: l2vni
+      vni: 10100
+      vlans: [vlan-100-wdc-prod]
+      vteps: [vtep-wdc-leaf-01-02]
+
+    # L3VNI。NetBox のコアからは出ない → 補足で新規追加
+    - id: vni-50001
+      type: l3vni
+      vni: 50001
+      vrf: vrf-tenant-a
+      irb_mode: symmetric
+
+layer3:
+  vrfs:
+    # vrf-tenant-a に l3vni を足す (NetBox 由来は RD と RT だけ) → 全置換
+    - id: vrf-tenant-a
+      rd: "65001:100"
+      l3vni: vni-50001
+      route_targets:
+        import: ["65001:100"]
+        export: ["65001:100"]

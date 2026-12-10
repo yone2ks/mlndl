@@ -1,10 +1,11 @@
 # ADR-0011: layer3 データプレーン
 
 - **Status**: Accepted
-- **Date**: 2026-10-15 (D11 を 2026-10-24 に追記)
+- **Date**: 2026-10-15 (D11 を 2026-10-24 に追記。D3 の注記と D11 の SVI の紐づけ忘れの severity を 2026-12-09 に [ADR-0031](0031-netbox-adapter-contract.md) で追記)
 - **Deciders**: mlndl-spec-architect, mlndl-linguist, mlndl-dsl-designer, network-tech-reviewer, mlndl-example-author (Pass C)、ユーザー (論点 A〜D の判断)
 - **Pass**: C (ラウンド4。[評価メモ](evaluations/round4-evaluation.md) を入力に再設計)
 - **Supersedes**: [drafts/0011](drafts/0011-layer3-data-plane.md)
+- **Amended by**: [ADR-0031](0031-netbox-adapter-contract.md) (2026-12-09) — D3 に VC で改名した IF の名前の読み方の注記、D11 に SVI の紐づけ忘れを info に下げたことを足した
 - **関連**: ADR-0001 (D8 参照キー)、ADR-0002 (ID)、ADR-0005 (D3-2 スコープ外・D4 補則・D6 `node`)、[ADR-0012](0012-subinterfaces.md)、[ADR-0013](0013-vlan-ports-on-lag.md)、drafts/0010 (制御プレーン・保留中)
 
 ## Context
@@ -84,6 +85,7 @@ layer3:
 - **`node`** は必須 (ノードごとに別の IP を持つため。ADR-0005 D6)。MLAG を基盤にする L3 IF も、ノードごとに 1 つずつ書く
   ([ADR-0023](0023-per-device-lag-and-ethernet-segments.md) で LAG を機器ごとにしたので、L3 IF はその機器の LAG を `{lag:}` で指す)
 - SVI の短縮形 `interface: vlan-N` は廃止した。「名前を参照として解決する」唯一の例外だったため (D10 で移行)
+- **注記 (2026-12-09、[ADR-0031](0031-netbox-adapter-contract.md))**: NetBox のアダプターが Virtual Chassis を 1 台に畳むと、メンバーの同じ名前の IF (`Mgmt0`・`Loopback0` など) を `<name>-member<vc_position>` に改名する ([ADR-0032](0032-netbox-mapping.md) D5)。この名前は、畳んだあとの 1 台から見た名前として読む。改名はアダプターのすることで、言語の規則 (`name` は機器上の名前) は変えない。元の機器と IF は `meta.netbox.source_refs` から追える
 
 ### D4. `gateway_redundancy`
 
@@ -215,6 +217,10 @@ Cytoscape エクスポーターは、L3 IF を `name` の正規表現 (`lo` / `l
 - 機種ごとの呼び名 (SVI / IRB、routed port、logical unit) は分類名にしない。表示で補うのはよい (`vlan` を「VLAN IF (SVI / IRB)」と見せる等)
 - **`unattached` の中身は定義しない**。ループバックのほか、dummy IF、L1 を書かずに書いた管理 IF、`attaches_to` の書き忘れもありうる。
   ループバックとはみなさない。ループバックを言語で明示する必要がはっきりしたら、そのときに判断する (加算で足せる)
+
+#### SVI の紐づけ忘れは info (2026-12-09 追記、[ADR-0031](0031-netbox-adapter-contract.md) D11)
+
+`name` が `vlan` を含むのに `attaches_to` がない L3 IF への合図 (D3) は、warning から **info** に下げた。`name` を根拠にする検査で、この D11 の「`name` では決めない」と張り合うため、`--strict` で止めない。手書きで `attaches_to: {vlan:}` を書き忘れた人への案内としては残す。NetBox のアダプターの出力には、補足で VLAN に結んでいない SVI がふつうにある (ADR-0031 D11 L1)。検査を緩める変更なので 1.x でも許されるが (ADR-0027 D2)、1.0 の前に入れた
 
 #### 役割 (参照から導く)
 

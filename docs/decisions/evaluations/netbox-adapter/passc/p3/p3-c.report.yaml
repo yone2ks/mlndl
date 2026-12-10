@@ -1,0 +1,25 @@
+# p3-c.report.yaml — VC に master がなく値が決まらないので止めた報告
+
+schema: mlndl-netbox-report/1
+
+items:
+  - severity: fatal
+    code: vc.master-missing
+    source: {model: dcim.virtualchassis, pk: 1}
+    target: null
+    message: >
+      VC "acc-01" (pk 1) の master が null。ノード id は VC.name から決まる (acc-01) が、
+      mlndl のノードに要る device_type と labels.site を 2 メンバーのどちらから取るか決まらない
+      (member 0: platform cisco-ios, site east-dc / member 1: platform arista-eos, site west-dc で
+      一致しない)。NetBox で master を設定してから再実行する
+
+  - severity: inferred
+    code: vc.member-candidate
+    source: {model: dcim.device, pk: 1}
+    target: {entity: layer1.node, id: acc-01, note: "候補 1 (vc_position 0)"}
+    message: "member 0: platform cisco-ios / site east-dc"
+  - severity: inferred
+    code: vc.member-candidate
+    source: {model: dcim.device, pk: 2}
+    target: {entity: layer1.node, id: acc-01, note: "候補 2 (vc_position 1)"}
+    message: "member 1: platform arista-eos / site west-dc"

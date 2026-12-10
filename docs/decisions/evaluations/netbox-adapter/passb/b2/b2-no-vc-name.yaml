@@ -1,0 +1,42 @@
+# b2-no-vc-name — VC.name が空のときのフォールバック (S6-1)
+#
+# 入力: b2-no-vc-name.netbox.json
+#
+# S6-1 の規約 (ADR-0032 D6):
+#   - ノード id: VC.name の slug → 無ければ master.name の slug → 無ければ止める
+#   - ここは VC.name = null なので master.name = "core-01-master" から slug 化
+#   - 「どちらも無い」ケース (もう 1 つの派生) は valid にならず、アダプターが fatal で止める
+#
+# 書きにくかった点:
+#   - 「master.name にフォールバック」で id に "-master" が残るのは、運用上はわかりにくい。VC 全体の
+#     表示名が master の名前のままで通る環境は少ないはず (VC を組んだときに master.name は変えない慣習)。
+#     ADR-0032 D6 の推奨は「VC.name 優先」で、master.name はあくまでフォールバック
+#   - ノードの name フィールドも master.name になる。labels.site は master の site
+#
+# 想定: valid (値は取れる)
+#
+# アダプター報告:
+#   inferred:
+#     - {source: {model: dcim.virtualchassis, pk: 1}, target: {entity: layer1.node, id: core-01-master}, code: vc-no-name, message: "VC.name が空のため master.name から id を作った (S6-1)"}
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-b2-no-vc-name
+  description: Pass B b2-no-vc-name — VC.name 空時の master.name フォールバック
+  network_types: [l1-physical]
+  netbox:
+    source_refs:
+      core-01-master:
+        - {type: dcim.virtualchassis, pk: 1, note: "VC.name = null"}
+        - {type: dcim.device, pk: 2, note: "master"}
+        - {type: dcim.device, pk: 3}
+
+layer1:
+  nodes:
+    - {id: core-01-master, name: core-01-master, role: core, implementation: physical,
+       device_type: juniper-junos, labels: {site: east-core}}
+
+  interfaces:
+    - {id: core-01-master-ge-0-0-0, node: core-01-master, name: ge-0/0/0}
+    - {id: core-01-master-ge-1-0-0, node: core-01-master, name: ge-1/0/0}

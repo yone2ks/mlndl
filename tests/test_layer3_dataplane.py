@@ -111,10 +111,13 @@ class TestSviReference:
         msg = _parse_error(_l3(f"    - {{id: s1, node: leaf1, name: x, attaches_to: {{{key}}}}}\n"))
         assert "ADR-0001 D8" in msg
 
-    def test_svi_like_name_without_attaches_to_warns(self):
-        r = validate_all(_topo(_l3("    - {id: s1, node: leaf1, name: Vlan100}\n")))
-        assert r.errors == []
-        assert [w.path for w in r.warnings] == ["layer3.interfaces[0].attaches_to"]
+    def test_svi_like_name_without_attaches_to_is_info(self):
+        """name で SVI と判定しないので info にとどめ、--strict でも落ちない (ADR-0011 D11・ADR-0031)"""
+        topo = _topo(_l3("    - {id: s1, node: leaf1, name: Vlan100}\n"))
+        r = validate_all(topo)
+        assert r.errors == [] and r.warnings == []
+        assert [n.path for n in r.notes] == ["layer3.interfaces[0].attaches_to"]
+        assert validate_all(topo, strict=True).errors == []
 
     @pytest.mark.parametrize("key,hint", [("vlan", "attaches_to"), ("fhrp", "gateway_redundancy")])
     def test_removed_keys_point_to_replacement(self, key, hint):

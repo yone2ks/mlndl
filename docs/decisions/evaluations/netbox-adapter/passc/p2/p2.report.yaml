@@ -1,0 +1,53 @@
+# p2.report.yaml — VC の畳み方の報告
+#
+# schema: mlndl-netbox-report/1
+
+schema: mlndl-netbox-report/1
+
+items:
+  # ── (A) VC acc-01: 畳む + IF 名の衝突で改名 ──
+  - severity: transformed
+    code: vc.collapsed
+    source: {model: dcim.virtualchassis, pk: 1}
+    target: {entity: layer1.node, id: acc-01}
+    message: >
+      VC "acc-01" を 1 ノードに畳んだ。master は dcim.device pk 1 (vc_position 0)。
+      node.name / device_type / labels.site は master から取る
+
+  - severity: transformed
+    code: vc.member-rename
+    source: {model: dcim.interface, pk: 101}
+    target: {entity: layer1.interface, id: acc-01-mgmt0-member0}
+    message: >
+      VC "acc-01" のメンバー間で name "mgmt0" が衝突。<name>-member<vc_position> に改名
+      (ADR-0011 D3 の例外。ADR-0032 D6)
+  - severity: transformed
+    code: vc.member-rename
+    source: {model: dcim.interface, pk: 201}
+    target: {entity: layer1.interface, id: acc-01-mgmt0-member1}
+    message: >
+      VC "acc-01" のメンバー間で name "mgmt0" が衝突。mgmt0-member1 に改名
+
+  - severity: transformed
+    code: vc.stacking-cable-dropped
+    source: {model: dcim.cable, pk: 1}
+    target: null
+    message: >
+      畳んだ VC "acc-01" の中のケーブル (Gi1/0/48 ↔ Gi2/0/48) はスタックのケーブル扱い。
+      L1 リンクにはしない (ADR-0030 と同じで物理トポロジーだが、1 ノードの中に線はない)
+
+  # ── (B) VC leaf-pair-01: vc_unfold で畳まない ──
+  - severity: transformed
+    code: vc.unfolded
+    source: {model: dcim.virtualchassis, pk: 2}
+    target: {entity: layer1.nodes, ids: [leaf-pair-01-l1, leaf-pair-01-l2]}
+    message: >
+      補足の netbox.vc_unfold ["leaf-pair-01"] に従い、VC を畳まずにメンバー devices を別々の
+      ノードとして出した (Pass B P4。MLAG のペアを VC に入れた運用を黙って 1 台に畳まないため)
+
+  - severity: transformed
+    code: vc.member-cable-kept
+    source: {model: dcim.cable, pk: 2}
+    target: {entity: layer1.link, id: link-leaf-pair-01-peer}
+    message: >
+      vc_unfold の VC ではメンバー間のケーブルをふつうの L1 リンクにする (peer-link)

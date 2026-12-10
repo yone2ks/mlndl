@@ -1,0 +1,61 @@
+# b5-supplemented — b5-core-only に補足 (SVI binding) を重ねたマージ結果
+#
+# 入力:
+#   - b5.netbox.json (NetBox)
+#   - b5-supplement.yaml (補足)
+#
+# S1 の規約 (ADR-0031 D8、案 C):
+#   - 本線は mlndl と同じ区画名で書く
+#   - SVI の結び付きとサブ IF のタグだけは専用の形
+#   - 合成は全置換
+#
+# 補足の形 (S1 の『SVI 結び付きは専用の形』):
+#   netbox:
+#     svi_bindings:
+#       - interface: {model: dcim.interface, pk: 110}
+#         vlan: vlan-100              # mlndl の id を指す
+#         gateway_redundancy:          # 任意
+#           - {mode: anycast_gateway}
+#
+# マージ後は SVI エントリの attaches_to が埋まる (この YAML がそれ)。
+#
+# 想定: valid (SVI 結び付きがあり、anycast gateway もないので IP は 11/24 と 12/24 で別物)
+#
+# アダプター報告:
+#   inferred:
+#     - {source: {supplement: svi_bindings, interface_pk: 110}, target: {entity: layer3.interface, id: east-leaf-01-vlan100}, code: svi-bind-from-supplement, message: "補足 YAML で attaches_to: {vlan: vlan-100} を埋めた"}
+#     - {source: {supplement: svi_bindings, interface_pk: 210}, target: {entity: layer3.interface, id: east-leaf-02-vlan100}, code: svi-bind-from-supplement, message: "同上"}
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-b5-supplemented
+  description: Pass B b5-supplemented — SVI binding を補足で足した結果
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - {id: east-leaf-01, role: leaf, implementation: physical, device_type: cumulus-linux, labels: {site: east}}
+    - {id: east-leaf-02, role: leaf, implementation: physical, device_type: cumulus-linux, labels: {site: east}}
+
+  interfaces:
+    - {id: east-leaf-01-swp1, node: east-leaf-01, name: swp1}
+    - {id: east-leaf-02-swp1, node: east-leaf-02, name: swp1}
+
+layer2:
+  vlans:
+    - {id: vlan-100, vlan_id: 100, name: app,
+       access_ports: [{interface: east-leaf-01-swp1}, {interface: east-leaf-02-swp1}]}
+
+layer3:
+  vrfs:
+    - {id: vrf-default}
+    - {id: vrf-tenant-a, rd: "65001:100",
+       route_targets: {import: ["65001:100"], export: ["65001:100"]}}
+
+  interfaces:
+    # SVI。補足で attaches_to が埋まった
+    - {id: east-leaf-01-vlan100, node: east-leaf-01, name: vlan100,
+       attaches_to: {vlan: vlan-100}, ip: 172.16.100.11/24, vrf: vrf-tenant-a}
+    - {id: east-leaf-02-vlan100, node: east-leaf-02, name: vlan100,
+       attaches_to: {vlan: vlan-100}, ip: 172.16.100.12/24, vrf: vrf-tenant-a}

@@ -1,0 +1,66 @@
+# b5-core-only — NetBox コアだけから出した YAML。SVI の attaches_to が決まらない
+#
+# 入力: b5.netbox.json (補足なし)
+#
+# ADR-0032 D2 #19 の規約: NetBox の `type: virtual` + parent なし + IP あり → L3 IF (既定は attaches_to 無し)
+# ADR-0011 D11: name で推定しない (アダプターにも及ぶ)
+#
+# 結果: SVI 2 つが attaches_to なしの L3 IF になる。name は NetBox のまま "vlan100"。
+# mlndl には「SVI の紐づけ忘れ」warning がある (CLAUDE.md の表):
+#   > SVI の紐づけ忘れ | name が VLAN らしき名前 (Vlan100 等) なのに attaches_to が未指定 | warning
+#
+# ここで衝突する:
+#   - アダプターは「名前から推定しない」の方針で attaches_to を書かない
+#   - mlndl は「name が Vlan100 等なら attaches_to が要る」の warning を出す
+#   - つまり補足 YAML を書かずに出した NetBox 由来の YAML は、`--strict` で落ちる
+#
+# これは Pass A の試し書き a2-core-only.yaml でも観察した。summary.md §5 の『SVI の紐づけ忘れ』warning の
+# 扱いの候補 (1)〜(3) が未決:
+#   (1) 補足のない SVI はこの warning で知らせる (補足が要ることの合図として使う)。--strict は通らない
+#   (2) アダプターが L3 IF の name を変える (ADR-0011 D3 の『name は機器上の名前そのまま』に反する)
+#   (3) この warning の要否を見直す (ADR-0011 D11 の『name で推定しない』との整合)
+#
+# 予想 (私が後で確かめる):
+#   python -m mlndl validate b5-core-only.yaml
+#     → warning 2 件: east-leaf-01-vlan100 と east-leaf-02-vlan100 の name が VLAN らしい名前 (vlan100) なのに
+#                     attaches_to が未指定
+#     → strict では error 2 件
+#     → SVI 間の IP 重複 (172.16.100.11/24 と 172.16.100.12/24 で /24 が重なる) は検査されない (L4 の論点)
+#
+# 想定: strict なしで warning、strict で error
+#
+# アダプター報告:
+#   dropped:
+#     - {source: {model: dcim.interface, pks: [110, 210]}, code: svi-no-binding, message: "SVI と VLAN の結び付きが NetBox にない (補足 YAML で明示が要る)"}
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-b5-core-only
+  description: Pass B b5-core-only — SVI の attaches_to を書かずに出した NetBox 由来の YAML
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - {id: east-leaf-01, role: leaf, implementation: physical, device_type: cumulus-linux, labels: {site: east}}
+    - {id: east-leaf-02, role: leaf, implementation: physical, device_type: cumulus-linux, labels: {site: east}}
+
+  interfaces:
+    - {id: east-leaf-01-swp1, node: east-leaf-01, name: swp1}
+    - {id: east-leaf-02-swp1, node: east-leaf-02, name: swp1}
+
+layer2:
+  vlans:
+    - {id: vlan-100, vlan_id: 100, name: app,
+       access_ports: [{interface: east-leaf-01-swp1}, {interface: east-leaf-02-swp1}]}
+
+layer3:
+  vrfs:
+    - {id: vrf-default}
+    - {id: vrf-tenant-a, rd: "65001:100",
+       route_targets: {import: ["65001:100"], export: ["65001:100"]}}
+
+  interfaces:
+    # SVI。attaches_to を書かない (名前から推定しない)。mlndl は warning を出す予想
+    - {id: east-leaf-01-vlan100, node: east-leaf-01, name: vlan100, ip: 172.16.100.11/24, vrf: vrf-tenant-a}
+    - {id: east-leaf-02-vlan100, node: east-leaf-02, name: vlan100, ip: 172.16.100.12/24, vrf: vrf-tenant-a}

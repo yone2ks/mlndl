@@ -1,0 +1,66 @@
+# a2 — 案 (c) の補足ファイル: NetBox にない情報だけを重ねる YAML
+#
+# アダプターの契約 (案):
+#   入力 = (NetBox の取り出し JSON, overlay.yaml)。overlay には NetBox のコアにない要素と、
+#   core-only の YAML に書き足す・置き換える要素を書く。マージは「同じ id なら上書き・追加」で十分
+#
+# この overlay は a2-core-only.yaml に重ねる。以下を補う:
+#   - layer1.ethernet_segments 全部
+#   - layer2.vteps 全部
+#   - layer2.vxlans 全部 (L2VNI の vteps を埋めるため) と、L3VNI 用 transit VLAN (3001)
+#   - layer3.vrfs.vrf-tenant-a に l3vni を足す
+#   - SVI (vlan100) に attaches_to と gateway_redundancy を足す
+#   - L2VNI 用 vlan-100 の access_port を {ethernet_segment:} に書き直す
+#
+# 書いた手間: 補うエントリは 10 件くらい。NetBox 側の運用を変えずに済む
+#
+# 再生成で残るもの:
+#   - **残らない**: overlay は NetBox の外にある。NetBox を直しても overlay は追いつかない。ES の `members` の
+#     LAG の id が core-only の YAML と一致し続けるよう、id の規約を厳しくしておく必要がある
+#   - **残る**: overlay を git で持てば履歴が追える。NetBox を汚さない
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-a2-overlay
+  description: Overlay with information missing from NetBox core
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  ethernet_segments:
+    - {id: es-server-01, members: [{lag: lag-east-leaf-01-bond1}, {lag: lag-east-leaf-02-bond1}]}
+
+layer2:
+  vlans:
+    # access_port を ES の 1 行に書き換えるのを overlay で指示する。
+    # ただし「VLAN の既存のポートを消す」のは overlay の規約次第。ここは「全エントリを置き換える」想定で書いた
+    - {id: vlan-100, vlan_id: 100, name: app, access_ports: [{ethernet_segment: es-server-01}]}
+
+    # L3VNI 用 transit VLAN (NetBox には作っていない)
+    - {id: vlan-3001, vlan_id: 3001, name: transit-tenant-a, description: "L3VNI 50001 transit (no host ports)"}
+
+  vteps:
+    - {id: vtep-east-leaf-01-02, sources: [east-leaf-01-lo, east-leaf-02-lo], address: 10.0.100.1/32}
+
+  vxlans:
+    - {id: vni-10100, type: l2vni, vni: 10100, vlans: [vlan-100], vteps: [vtep-east-leaf-01-02]}
+    - {id: vni-50001, type: l3vni, vni: 50001, vrf: vrf-tenant-a, irb_mode: symmetric}
+
+layer3:
+  vrfs:
+    # 既存の vrf-tenant-a に l3vni だけを足したい。マージの規約を「同じ id なら部分上書き」にするか、
+    # 「同じ id なら全部置換」にするかで書き方が変わる。ここでは部分上書き想定
+    - {id: vrf-tenant-a, l3vni: vni-50001}
+
+  interfaces:
+    # SVI (vlan100) の既存エントリに attaches_to・gateway_redundancy を足す
+    - {id: east-leaf-01-vlan100,
+       attaches_to: {vlan: vlan-100},
+       gateway_redundancy: [{mode: anycast_gateway}]}
+    - {id: east-leaf-02-vlan100,
+       attaches_to: {vlan: vlan-100},
+       gateway_redundancy: [{mode: anycast_gateway}]}
+
+    # L3VNI 用 transit SVI (まだないので新規に足す)
+    - {id: east-leaf-01-vlan3001, node: east-leaf-01, name: vlan3001, attaches_to: {vlan: vlan-3001}, vrf: vrf-tenant-a}
+    - {id: east-leaf-02-vlan3001, node: east-leaf-02, name: vlan3001, attaches_to: {vlan: vlan-3001}, vrf: vrf-tenant-a}

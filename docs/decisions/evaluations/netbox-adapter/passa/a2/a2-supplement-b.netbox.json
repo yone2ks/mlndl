@@ -1,0 +1,46 @@
+{
+  "_comment": [
+    "a2-supplement-b: NetBox のコアに **カスタムフィールドとタグ** で補足を足した版。",
+    "a2.netbox.json の `devices`・`interfaces`・`ip_addresses` を上書きした差分だけ書いた",
+    "(他のモデルは a2.netbox.json と同じ)。",
+    "",
+    "アダプターの規約 (案):",
+    "  - `cf_mlndl_vtep_source`:   (interface) この L3 IF を VTEP の sources にする",
+    "  - `cf_mlndl_vtep_address`:  (device)    MLAG で共有する VTEP の anycast アドレス (CIDR)",
+    "  - `cf_mlndl_svi_vlan`:      (interface) この virtual IF が指す VLAN の PK (SVI の結び付き)",
+    "  - `cf_mlndl_anycast_gw`:    (interface) true なら gateway_redundancy: [{mode: anycast_gateway}]",
+    "  - `cf_mlndl_l3vni`:         (vrf)       この VRF の L3VNI の vni 番号",
+    "  - `cf_mlndl_l3vni_vlan`:    (vrf)       transit VLAN の PK (L3VNI 用)",
+    "  - `tag: mlndl:es:<id>`:     (lag)       この LAG を Ethernet Segment `es-<id>` の脚にする"
+  ],
+
+  "devices": [
+    {"id": 1, "name": "east-spine-01"},
+    {"id": 2, "name": "east-leaf-01", "custom_fields": {"mlndl_vtep_address": "10.0.100.1/32"}},
+    {"id": 3, "name": "east-leaf-02", "custom_fields": {"mlndl_vtep_address": "10.0.100.1/32"}},
+    {"id": 4, "name": "east-srv-01"}
+  ],
+
+  "interfaces": [
+    {"id": 204, "device": 2, "name": "lo", "custom_fields": {"mlndl_vtep_source": true}},
+    {"id": 304, "device": 3, "name": "lo", "custom_fields": {"mlndl_vtep_source": true}},
+    {"id": 211, "device": 2, "name": "vlan100", "custom_fields": {"mlndl_svi_vlan": 10, "mlndl_anycast_gw": true}},
+    {"id": 311, "device": 3, "name": "vlan100", "custom_fields": {"mlndl_svi_vlan": 10, "mlndl_anycast_gw": true}},
+    {"id": 210, "device": 2, "name": "bond1", "tags": [{"name": "mlndl:es:server-01"}]},
+    {"id": 310, "device": 3, "name": "bond1", "tags": [{"name": "mlndl:es:server-01"}]},
+
+    {"_new": true, "id": 212, "device": 2, "name": "vlan3001", "type": "virtual",
+     "_comment": "L3VNI 用 transit SVI。cf_mlndl_l3vni_transit で VRF に結ぶ"},
+    {"_new": true, "id": 312, "device": 3, "name": "vlan3001", "type": "virtual"}
+  ],
+
+  "vrfs": [
+    {"id": 1, "name": "tenant-a",
+     "custom_fields": {"mlndl_l3vni": 50001, "mlndl_l3vni_vlan": 20}}
+  ],
+
+  "vlans": [
+    {"id": 20, "vid": 3001, "name": "transit-tenant-a", "site": 1,
+     "_note": "L3VNI 用 transit VLAN。a2.netbox.json にはなかった"}
+  ]
+}
