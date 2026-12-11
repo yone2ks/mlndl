@@ -1,0 +1,14 @@
+schema: mlndl-netbox-report/1
+summary:
+  fatal: 1
+  dropped: 0
+  out_of_scope: 0
+  transformed: 0
+  inferred: 0
+items:
+- severity: fatal
+  code: supplement.unknown-target
+  source:
+    model: dcim.device
+    pk: 999
+  message: netbox.device_names の target (dcim.device 999) が IR にありません。IR に名前のない機器はありません

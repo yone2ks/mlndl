@@ -1,0 +1,46 @@
+# 期待する mlndl のトポロジー。
+# - 補足で与えた 'app-server-1' が L1 ノードの id と name の両方になる
+# - source_refs には app-server-1 が載る (Device pk=106 は NetBox 由来)
+# - mlndl validate --strict で通る想定
+ndl_version: "1.0"
+
+meta:
+  name: netbox-ncsu-065
+  netbox:
+    source_refs:
+      app-server-1:
+        - {model: dcim.device, pk: 106}
+      app-server-1-eth0:
+        - {model: dcim.interface, pk: 1006}
+      leaf1:
+        - {model: dcim.device, pk: 20}
+      leaf1-ethernet10:
+        - {model: dcim.interface, pk: 201}
+      link-app-server-1-leaf1:
+        - {model: dcim.cable, pk: 1}
+    sites:
+      ncsu-065: "NCSU 065"
+
+layer1:
+  nodes:
+    - id: app-server-1
+      name: app-server-1
+      implementation: physical
+      role: application-server
+      device_type: flex-system
+      labels:
+        site: ncsu-065
+    - id: leaf1
+      name: leaf1
+      implementation: physical
+      role: leaf
+      device_type: arista-eos
+      labels:
+        site: ncsu-065
+  interfaces:
+    - {id: app-server-1-eth0, node: app-server-1, name: eth0}
+    - {id: leaf1-ethernet10, node: leaf1, name: Ethernet10}
+  links:
+    - id: link-app-server-1-leaf1
+      endpoints: [app-server-1-eth0, leaf1-ethernet10]
+      link_speed: 10G

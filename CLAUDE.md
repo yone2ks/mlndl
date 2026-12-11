@@ -299,7 +299,7 @@ informative な指針とし、必要が明確になった時点で構造化構�
 - `transform(IR, 補足, 設定) -> (トポロジー, 報告)` の純粋関数。IR は `mlndl-netbox-ir/1`（REST で取り出し、ケーブルの経路は取り出しで畳む）
 - 報告は mlndl の severity と別の 5 語: `fatal`（止める）/ `dropped`（捨てて報告）/ `out_of_scope`（範囲外。件数だけ）/ `transformed`（書き換えた。既定で出す）/ `inferred`（推定。1.0 では使わない）
 - NetBox の出どころは `meta.netbox.source_refs`（`{<mlndl の id>: [{model, pk}]}`）と `meta.netbox.sites`（slug → 表示名）。`meta` の未知のキーなので言語は変えない
-- 補足 YAML: mlndl と同じ区画名で書く口（id ごとの全置換。VTEP・ES・vSwitch など）と `netbox:` 区画（`svi_bindings`・`subinterface_vlan_ids`・`vc_unfold`）
+- 補足 YAML: mlndl と同じ区画名で書く口（id ごとの全置換。VTEP・ES・vSwitch など）と `netbox:` 区画（`svi_bindings`・`subinterface_vlan_ids`・`vc_unfold`・`device_names`。名前のない Device に名前を与える。NetBox の名前は上書きしない）
 - 写像の主な規則: VLAN の id は `vlan-<vid>`、衝突したときだけ Group / Site の slug を末尾に付ける。VC は 1 台に畳み、同じ名前の IF だけ `<name>-member<vc_position>`。名前から SVI やタグを推し量らない
 - 言語の変更は 1 件（SVI の紐づけ忘れを info に）。secondary IP は ADR-0033、L3 IF の IP の重複の検査は ADR-0034 の候補（`deferred.md`）
 

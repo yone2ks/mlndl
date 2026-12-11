@@ -1,0 +1,48 @@
+# VC を畳まないので、メンバー 2 台が別々の L1 ノードになる。両方が device_names で
+# 名前を得る。mlndl validate --strict で通る想定。
+ndl_version: "1.0"
+
+meta:
+  name: netbox-dc1-mlag-pair
+  netbox:
+    source_refs:
+      link-mlag-leaf-a-spine1:
+        - {model: dcim.cable, pk: 1}
+      link-mlag-leaf-b-spine1:
+        - {model: dcim.cable, pk: 2}
+      mlag-leaf-a:
+        - {model: dcim.device, pk: 50}
+      mlag-leaf-a-ethernet1:
+        - {model: dcim.interface, pk: 5002}
+      mlag-leaf-a-ethernet49:
+        - {model: dcim.interface, pk: 5001}
+      mlag-leaf-b:
+        - {model: dcim.device, pk: 51}
+      mlag-leaf-b-ethernet1:
+        - {model: dcim.interface, pk: 5102}
+      mlag-leaf-b-ethernet49:
+        - {model: dcim.interface, pk: 5101}
+      spine1:
+        - {model: dcim.device, pk: 100}
+      spine1-ethernet1:
+        - {model: dcim.interface, pk: 10001}
+      spine1-ethernet2:
+        - {model: dcim.interface, pk: 10002}
+    sites:
+      dc1: "DC1"
+
+layer1:
+  nodes:
+    - {id: mlag-leaf-a, name: mlag-leaf-a, implementation: physical, role: leaf, device_type: arista-eos, labels: {site: dc1}}
+    - {id: mlag-leaf-b, name: mlag-leaf-b, implementation: physical, role: leaf, device_type: arista-eos, labels: {site: dc1}}
+    - {id: spine1, name: spine1, implementation: physical, role: spine, device_type: arista-eos, labels: {site: dc1}}
+  interfaces:
+    - {id: mlag-leaf-a-ethernet1, node: mlag-leaf-a, name: Ethernet1}
+    - {id: mlag-leaf-a-ethernet49, node: mlag-leaf-a, name: Ethernet49}
+    - {id: mlag-leaf-b-ethernet1, node: mlag-leaf-b, name: Ethernet1}
+    - {id: mlag-leaf-b-ethernet49, node: mlag-leaf-b, name: Ethernet49}
+    - {id: spine1-ethernet1, node: spine1, name: Ethernet1}
+    - {id: spine1-ethernet2, node: spine1, name: Ethernet2}
+  links:
+    - {id: link-mlag-leaf-a-spine1, endpoints: [mlag-leaf-a-ethernet49, spine1-ethernet1], link_speed: 100G}
+    - {id: link-mlag-leaf-b-spine1, endpoints: [mlag-leaf-b-ethernet49, spine1-ethernet2], link_speed: 100G}
