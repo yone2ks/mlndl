@@ -16,7 +16,7 @@ MLNDL (Multi-Layer Network Description Language) と、その参照実装 mlndl 
 | ファイル | 書いてあるもの |
 |---|---|
 | [datacenter.yaml](../examples/datacenter.yaml) | データセンター 1 つ。Spine-Leaf の EVPN-VXLAN (MLAG の leaf の組・VTEP の共有・L2VNI / L3VNI)、ESXi の vSwitch と VM、ベアメタル、border への VRF-lite。`labels` の `rack`・`cluster`・`tenant`。ndl-viz のデモ |
-| [enterprise.yaml](../examples/enterprise.yaml) | 企業網。本社のキャンパスの 3 層 (core / distribution / access、OSPF、VRRP) と 3 つの拠点を、専用線・IP-VPN・広域イーサ・インターネット VPN でつなぎ、AWS へ Direct Connect。ndl-viz のデモ |
+| [enterprise.yaml](../examples/enterprise.yaml) | 企業網。本社のキャンパスの 3 層 (core / distribution / access、OSPF、VRRP、ゲスト用の VRF の VRF-lite) と 3 つの拠点を、専用線・IP-VPN・広域イーサ・インターネット VPN でつなぎ、AWS へ Direct Connect。ndl-viz のデモ |
 | [evpn-multisite.yaml](../examples/evpn-multisite.yaml) | 2 拠点の DC の EVPN Multi-Site。オーバーレイのドメインと BGW (ADR-0029)、OSPF の underlay と iBGP / eBGP の overlay。ndl-viz のデモ |
 | [two-sites-ospf.yaml](../examples/two-sites-ospf.yaml) | 2 拠点の小さな企業網。L1〜L3 と OSPF。[はじめの一歩](getting-started.ja.md) で使う |
 | [wan-sites.yaml](../examples/wan-sites.yaml) | 4 拠点と AWS をつなぐ WAN。専用線・IP-VPN・広域イーサ・インターネット VPN・Direct Connect、サイト (`labels.site`) と事業者網の箱 |
