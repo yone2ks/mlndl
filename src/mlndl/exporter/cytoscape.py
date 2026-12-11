@@ -307,6 +307,9 @@ def _export_l1_edges(topology, if_to_node, if_to_name, elements):
             "type":      "link",
             "source_if": if_to_name.get(ep0, ep0),
             "target_if": if_to_name.get(ep1, ep1),
+            # 端の L1 IF の id。L3 IF・サブ IF の attaches_to: {interface:} と id で突き合わせるのに使う (name では引かない)
+            "source_interface": ep0,
+            "target_interface": ep1,
         }
         if link.link_speed: data["link_speed"] = link.link_speed
         if link.link_role:  data["link_role"]  = link.link_role
