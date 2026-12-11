@@ -1,0 +1,9 @@
+# 補足で与える名前 'app-server-1' が、NetBox に既にある Device (pk=20) の名前と
+# 同じ id に正規化される。衝突を -N で解くと、利用者は自分が書いた id を得られない
+# ので (「決めたいこと 4」の案 fatal)。
+supplement_version: "mlndl-netbox-supplement/1"
+
+netbox:
+  device_names:
+    - target: {model: dcim.device, pk: 106}
+      name: app-server-1

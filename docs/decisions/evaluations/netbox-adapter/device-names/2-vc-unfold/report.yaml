@@ -1,0 +1,38 @@
+schema: mlndl-netbox-report/1
+summary:
+  fatal: 0
+  dropped: 0
+  out_of_scope: 0
+  transformed: 4
+  inferred: 0
+items:
+- severity: transformed
+  code: device.name-from-supplement
+  source:
+    model: dcim.device
+    pk: 50
+  target:
+    entity: layer1.nodes
+    id: mlag-leaf-a
+  message: NetBox で名前のない Device 50 に、補足の名前 'mlag-leaf-a' を与えました。NetBox にも同じ名前を付けると、補足から外せます (ADR-0031 D7)
+- severity: transformed
+  code: device.name-from-supplement
+  source:
+    model: dcim.device
+    pk: 51
+  target:
+    entity: layer1.nodes
+    id: mlag-leaf-b
+  message: NetBox で名前のない Device 51 に、補足の名前 'mlag-leaf-b' を与えました。NetBox にも同じ名前を付けると、補足から外せます (ADR-0031 D7)
+- severity: transformed
+  code: vc.unfolded
+  source:
+    model: dcim.device
+    pk: 50
+  message: VC 'mlag-pair' は補足の netbox.vc_unfold にあるので畳まず、メンバー 'mlag-leaf-a' を 1 台の機器にしました (ADR-0032 D5)
+- severity: transformed
+  code: vc.unfolded
+  source:
+    model: dcim.device
+    pk: 51
+  message: VC 'mlag-pair' は補足の netbox.vc_unfold にあるので畳まず、メンバー 'mlag-leaf-b' を 1 台の機器にしました (ADR-0032 D5)

@@ -1,6 +1,6 @@
 # ADR-0031: NetBox アダプターの契約
 
-- **Status**: Accepted (2026-12-09 に Pass C で決めた。アダプターの実装は別リポジトリ `mlndl-netbox` で行う。言語に入れる変更は D11 の 1 件で、この ADR と一緒に実装した)
+- **Status**: Accepted (2026-12-09 に Pass C で決めた。アダプターの実装は別リポジトリ `mlndl-netbox` で行う。言語に入れる変更は D11 の 1 件で、この ADR と一緒に実装した)。2026-12-12 に D7 へ `device_names` を足した (下の「追記」。言語は変えていない)
 - **Date**: 2026-12-09
 - **Deciders**: mlndl-spec-architect, mlndl-linguist, mlndl-dsl-designer, network-tech-reviewer, mlndl-example-author, ecosystem-reviewer (NetBox との整合を見るため、`CLAUDE.md` の 5 エージェントに加えて並列で動かした)、ユーザー。ユーザーは Pass A の S1〜S11 と Pass B の P1〜P6 を推奨どおりに決めた。主な決定は次のとおり
   - アダプターは別リポジトリに置く
@@ -77,10 +77,10 @@ NetBox のデータを mlndl に写した結果を、次の **5 語**で報告�
 
 | 語 | 日本語の動詞 | 変換を続けるか | 何に付けるか | 既定で報告に出すか |
 |---|---|---|---|---|
-| `fatal` | **止める** | 止める (YAML を書かない) | 決まった規則で id を作れない (ADR-0002 D6 の 5)、VC に master がなく master から取る値が決まらない、範囲の中で L2VPN の `identifier` が重複する、Interface と IP の VRF が食い違う、対象外のバージョンの NetBox (D10)、補足どうしで同じ対象に 2 つの値 (D7)、補足が生成したトポロジーにない id を指す (D9) | 出す |
-| `dropped` | **捨てて報告する** | 続ける (その行だけ落とす) | mlndl に書く場所はあるが、条件が揃わず写せなかったもの。範囲の外の機器とつながるケーブル、`tagged-all` の IF、`type: bridge` の IF と `bridge` フィールド、secondary IP、`q-in-q` のサブ IF、mlndl にないトンネルの種類と hub / spoke のトンネル、mlndl にない FHRP の種類 (`glbp` など)、5 条件を満たさない `role: anycast`、経路が分かれる・途切れるケーブル | 出す |
+| `fatal` | **止める** | 止める (YAML を書かない) | 決まった規則で id を作れない (ADR-0002 D6 の 5)、VC に master がなく master から取る値が決まらない、範囲の中で L2VPN の `identifier` が重複する、Interface と IP の VRF が食い違う、対象外のバージョンの NetBox (D10)、補足どうしで同じ対象に 2 つの値 (D7)、補足が生成したトポロジーにない id を指す (D9)、`device_names` が IR にない Device・NetBox に名前のある Device を指す、その名前から作る id がほかの機器の id と重なる (D7) | 出す |
+| `dropped` | **捨てて報告する** | 続ける (その行だけ落とす) | mlndl に書く場所はあるが、条件が揃わず写せなかったもの。範囲の外の機器とつながるケーブル、`tagged-all` の IF、`type: bridge` の IF と `bridge` フィールド、secondary IP、`q-in-q` のサブ IF、mlndl にないトンネルの種類と hub / spoke のトンネル、mlndl にない FHRP の種類 (`glbp` など)、5 条件を満たさない `role: anycast`、経路が分かれる・途切れるケーブル、`device_names` が範囲の外の Device や 1 台に畳む VC のメンバーを指す (D7) | 出す |
 | `out_of_scope` | **範囲外として外す** | 続ける | mlndl が意図して書かないもの (ADR-0022 の粒度、言語の範囲の外) と、範囲の選び方 (D3) から外れた機器。MAC アドレス、無線リンク、Interface の `mtu`、VirtualDeviceContext、FHRP の認証、プラグインだけが持つデータ (最初の版では読まない) など | 出さない (件数だけを要約に出す) |
-| `transformed` | **書き換えた** | 続ける | 情報を落とさず、推定もせず、NetBox と mlndl の形や綴りの違いを吸収したもの。VC で同じ名前の IF を `-member<vc_position>` に改名した、VLAN の id に接尾辞を付けた、`untagged_vlan` の番号をサブ IF のタグとして読んだ、`role: anycast` を `anycast_gateway` に写した、FHRP の `vrrp2` / `vrrp3` を `vrrp` にした・IPv4 と IPv6 の VIP を別のエントリに分けた、トンネルの `ip-ip` を `ipip` にした、区画名で書いた補足が `netbox:` 区画の値に勝った | 出す |
+| `transformed` | **書き換えた** | 続ける | 情報を落とさず、推定もせず、NetBox と mlndl の形や綴りの違いを吸収したもの。VC で同じ名前の IF を `-member<vc_position>` に改名した、VLAN の id に接尾辞を付けた、`untagged_vlan` の番号をサブ IF のタグとして読んだ、`role: anycast` を `anycast_gateway` に写した、FHRP の `vrrp2` / `vrrp3` を `vrrp` にした・IPv4 と IPv6 の VIP を別のエントリに分けた、トンネルの `ip-ip` を `ipip` にした、区画名で書いた補足が `netbox:` 区画の値に勝った、名前のない Device に `device_names` の名前を与えた | 出す |
 | `inferred` | **推定で埋めた** | 続ける | 公式のフィールドにない値を、名前などから推し量って埋めたもの。**1.0 のアダプターには `inferred` を付ける規則はない**。名前から SVI やタグを推し量らない (ADR-0011 D3・D11)。語は、将来の推定の口のために取っておく | 出さない |
 
 - `transformed` を既定で出すのは、下流の利用者が「NetBox の値と YAML の値が違う」ことに気付けるようにするため (Pass B P2)
@@ -152,12 +152,22 @@ NetBox のコアにない情報は、**補足 YAML** で与える。補足ファ
       - {target: {model: dcim.interface, pk: 4201}, vlan_id: 200}
     vc_unfold:                    # この VC は 1 台に畳まない (VirtualChassis の name)
       - "dc1-mlag-pair"
+    device_names:                 # 名前のない Device に名前を与える (NetBox の Device.name と同じ扱い)
+      - {target: {model: dcim.device, pk: 106}, name: app-server-1}
   ```
 
   - `target` は `meta.netbox.source_refs` と同じ `{model, pk}` の形で書く
   - `svi_bindings` の `vlan` は mlndl の VLAN の id (NetBox の VLAN の PK ではない)
   - `subinterface_vlan_ids` は、NetBox からタグの番号が取れない、または取れた番号が意図と違うサブ IF に番号を与える。キーの名前は mlndl の `vlan_id` に合わせ、ADR-0002 で予約した `tag` は使わない
   - `vc_unfold` は、MLAG / vPC / VSX のペアを VirtualChassis に入れている現場のための口 (Pass B P4)。ここに書いた VC はメンバーごとに L1 ノードを作る (ADR-0032 D5)
+  - `device_names` は、NetBox で `name` のない Device に名前を与える口 (2026-12-12 の追記)。ADR-0002 D6 の 5 の「利用者に手動マッピングを要求する」の受け皿にあたる。規則は次のとおり
+    - `name` は NetBox の Device の `name` と同じ扱いにする。アダプターが ADR-0002 D6 の 4 で正規化して L1 ノードの id を作り、L1 ノードの `name` にも書く。mlndl の id を直接書く欄にはしない (正規化の規則を利用者と二重に持たないため)
+    - `target.model` は `dcim.device` だけ。VirtualChassis と VirtualMachine は NetBox で `name` が必須なので要らない。ほかの値は `fatal`
+    - NetBox に `name` がある Device を指したら `fatal`。NetBox の名前を上書きしない (上書きを許すと、NetBox を直しても補足が勝ち続ける)。id を変えたいときは NetBox の名前を直す
+    - 名前から作る id がほかの機器の id と重なったら `fatal`。NetBox の名前から作る id の衝突は `-N` で解くが (ADR-0002 D6 の 3)、補足の名前は利用者が選んだものなので黙って変えない。補足の名前が NetBox の機器の id を押し出して `-N` を付けさせることもしない
+    - IR にない Device を指したら `fatal` (案内に名前のない Device の PK を並べる)。範囲の外か「写さない」印の付いた Device、1 台に畳む VC のメンバーを指したら `dropped` (範囲を変えて同じ補足を使い回せるように止めない)。`vc_unfold` に書いた VC のメンバーには使える
+    - 名前を与えたら `transformed` (`device.name-from-supplement`) で報告し、NetBox にも名前を付けるよう案内する。機器は NetBox から来たものなので `meta.netbox.source_refs` に載せる (D6。補足で足したエントリとは違う)
+    - 区画名の口は id で指すので、名前のない機器を指せない。名前のない機器は、まず `device_names` で id を作る。id ができたあとは、区画名の口でその id のエントリを全置換できる
 - **消す口は 1.0 では入れない**。消したいものは NetBox の側で消すか、「写さない」印のカスタムフィールド (D8) を付ける。JSON Merge Patch の `null` のような書き方は「書いていない」と紛れる
 - **優先順位**: 区画名で書いた補足 > `netbox:` 区画の値 > NetBox のデータ。同じ SVI の結び付きを区画名の側 (L3 IF の `attaches_to: {vlan:}`) と `svi_bindings` の両方に書いたら、区画名の側を使い `transformed` で報告する。区画名の口の中で同じ id を 2 回書いた、または `netbox:` 区画の中で同じ `target` に 2 つの値を書いたら `fatal`
 - 補足のトップに `supplement:` や `overlay:` のような入れ物のキーは置かない。mlndl と同じ区画名で書けるのが利点なので、入れ子を増やさない (Pass A S1)
@@ -305,6 +315,16 @@ NetBox のモデルを mlndl に写す個別の規則は、この ADR の D5〜D
   - VC の改名を `-member<N>` に、MLAG を入れた VC は自動で見分けず `vc_unfold` で指定する形にした
   - NetBox のバージョンの検査を書いた
 - 統合のときに直した各エージェントの報告の誤りは [passc/README.md](evaluations/netbox-adapter/passc/README.md) にまとめた
+
+### 追記 (2026-12-12): D7 の `device_names`
+
+- 公開のデモ (demo.netbox.dev、NetBox 4.7.7) で実装 1 を通したら、名前のない Device が 1 台あり、変換全体が `fatal` で止まった。ユーザーは「補足で名前を与える」を選んだ (ほかの案は「`dropped` にして止めない」「今のまま止める」)
+- 6 エージェントで検討した。欄の名前・値を名前にすること・対象を `dcim.device` に限ること・NetBox の名前を上書きしないこと・`source_refs` に載せること・この ADR への追記で足りること・補足の版を `/1` のままにすることで一致した
+- 割れたのは 2 点。統合で次のように決めた
+  - id の衝突: ecosystem-reviewer は `-N` を付けて `transformed`、ほかは `fatal`。補足の名前は利用者が選んだものなので `fatal` にした
+  - 範囲の外の Device を指したとき: ecosystem-reviewer は `out_of_scope`、spec-architect と dsl-designer は `dropped`。書いたのに効かなかったことを利用者に見せるため `dropped` にした
+- network-tech-reviewer は、名前のない Device の多くは在庫・台帳用の登録・ブレードのシャーシで、範囲から外すのが筋だと指摘した (Device の `status` での既定の絞り込み、role での除外)。これは範囲の選び方 (D3) の話なので、この追記には入れず `deferred.md` に残した
+- 記録と試し書きは [device-names/](evaluations/netbox-adapter/device-names/) にある
 
 ## References
 

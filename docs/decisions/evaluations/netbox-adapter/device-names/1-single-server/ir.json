@@ -1,0 +1,38 @@
+{
+  "schema": "mlndl-netbox-ir/1",
+  "netbox_version": "4.7.7",
+  "sites": [
+    {"id": 1, "name": "NCSU 065", "slug": "ncsu-065"}
+  ],
+  "regions": [],
+  "site_groups": [],
+  "locations": [],
+  "tenants": [],
+  "device_roles": [
+    {"id": 1, "name": "Leaf", "slug": "leaf"},
+    {"id": 2, "name": "Application Server", "slug": "application-server"}
+  ],
+  "platforms": [
+    {"id": 1, "name": "Arista EOS", "slug": "arista-eos"}
+  ],
+  "device_types": [
+    {"id": 1, "name": "DCS-7050SX3", "slug": "dcs-7050sx3"},
+    {"id": 2, "name": "Flex System", "slug": "flex-system"}
+  ],
+  "virtual_chassis": [],
+  "devices": [
+    {"id": 20, "name": "leaf1", "role": 1, "site": 1, "platform": 1, "device_type": 1},
+    {"id": 106, "name": null, "role": 2, "site": 1, "device_type": 2}
+  ],
+  "interfaces": [
+    {"id": 201, "device": 20, "name": "Ethernet10", "type": "10gbase-x-sfpp", "speed": 10000000, "cable": 1},
+    {"id": 1006, "device": 106, "name": "eth0", "type": "10gbase-x-sfpp", "speed": 10000000, "cable": 1}
+  ],
+  "cable_paths": [
+    {"origin": 201, "destinations": [{"model": "dcim.interface", "pk": 1006}], "cables": [1]},
+    {"origin": 1006, "destinations": [{"model": "dcim.interface", "pk": 201}], "cables": [1]}
+  ],
+  "circuits": [],
+  "circuit_terminations": [],
+  "provider_networks": []
+}

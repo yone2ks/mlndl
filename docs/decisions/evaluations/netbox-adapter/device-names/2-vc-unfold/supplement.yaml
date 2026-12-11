@@ -1,0 +1,14 @@
+# VC 'mlag-pair' を畳まず、名前のないメンバー 2 台 (pk=50・51) に名前を与える。
+# - vc_unfold を書くと、メンバーごとに L1 ノードができる (ADR-0032 D5)
+# - メンバー 2 台は name が null なので、device_names で与えないと id を作れず fatal
+# - vc_unfold と device_names は同じ netbox: 区画の別の欄
+supplement_version: "mlndl-netbox-supplement/1"
+
+netbox:
+  vc_unfold:
+    - mlag-pair
+  device_names:
+    - target: {model: dcim.device, pk: 50}
+      name: mlag-leaf-a
+    - target: {model: dcim.device, pk: 51}
+      name: mlag-leaf-b

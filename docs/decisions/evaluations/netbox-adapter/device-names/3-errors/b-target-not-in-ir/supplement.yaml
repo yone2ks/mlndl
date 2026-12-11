@@ -1,0 +1,9 @@
+# target が IR にない Device (pk=999) を指す。
+# ADR-0031 D9 の「補足の参照が、生成したトポロジーにない id を指したら fatal」と
+# 向きは逆 (こちらは NetBox 側の pk を指す参照で、IR で解けない)。同じ理屈で fatal にする。
+supplement_version: "mlndl-netbox-supplement/1"
+
+netbox:
+  device_names:
+    - target: {model: dcim.device, pk: 999}
+      name: ghost-server

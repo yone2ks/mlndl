@@ -19,6 +19,7 @@ ADR の本文に残る「Phase 2 で」「Phase 3+ で」は、この一覧の�
 | RFC 8345 のエクスポーター | ADR-0001 D7 | RFC 8345 の形で受け取るツールとつなぐとき |
 | 元のシステムの主キーを規範のキーにする (今は `meta.netbox.source_refs` を `meta` の未知のキーとして書く) | ADR-0002、[ADR-0031](0031-netbox-adapter-contract.md) D6 | 1.x の運用で形が固まり、複数のアダプター (NetBox・neteye) と下流のツールが同じ形を読む必要が出たとき |
 | NetBox のプラグイン (`netbox-bgp`・`netbox-routing`・MC-LAG) を入力にする | [ADR-0031](0031-netbox-adapter-contract.md) D10 | `mlndl-netbox` の最初の版を出したあと、制御プレーンを NetBox から作りたい要望が出たとき |
+| NetBox の Device の `status` での既定の絞り込みと、role での除外 (在庫・台帳用の登録・ブレードのシャーシを範囲から外す) | [ADR-0031](0031-netbox-adapter-contract.md) D3・D7 の追記 (2026-12-12) | 名前のない Device や在庫の機器が範囲に混ざり、`device_names` やタグでは手間がかかる現場が出たとき。アダプターの設定の加算で足せる |
 | mlndl から NetBox への書き戻し | [ADR-0031](0031-netbox-adapter-contract.md) D1 (片方向) | 書き戻しの要望が出たとき。D1 を覆すので別の ADR が要る |
 | エクスポーターで VM の出口の経路や、逆向き (どの IF が載っているか) の `attached_interfaces` を出す | ADR-0030 D9 | ndl-viz で VM の出口を表示するとき |
 

@@ -46,7 +46,7 @@ NetBox の `vid` と mlndl の `vlan_id` は、名前は違うが同じ「タグ
 
 | # | NetBox | mlndl | 既定の動き | 備考 |
 |---|---|---|---|---|
-| 1 | Device (`name`・`role`・`site`・`tenant`・`platform`・`device_type`) | `layer1.nodes` | 写す | id は ADR-0002 D6 の正規化と `-N`。Device の `name` がないときは `fatal` (ADR-0002 D6 の 5) |
+| 1 | Device (`name`・`role`・`site`・`tenant`・`platform`・`device_type`) | `layer1.nodes` | 写す | id は ADR-0002 D6 の正規化と `-N`。Device の `name` がないときは `fatal` (ADR-0002 D6 の 5)。補足の `netbox.device_names` で名前を与えれば写す (ADR-0031 D7) |
 | 2 | DeviceRole | `role` | 写す | slug を使う。4.3 から slug の一意は `(parent, slug)` で、親の違う同じ slug がありうる。推奨語彙 (`docs/role-vocabulary.md`) になくても自由文字列として写す (ADR-0003) |
 | 3 | Platform / DeviceType | `device_type` | 写す | Platform があればその slug、なければ DeviceType の slug。設定で上書きできる (ADR-0031 D8) |
 | 4 | Site・Tenant・Cluster | `labels.site`・`labels.tenant`・`labels.cluster` | 写す | D9 |
@@ -289,9 +289,9 @@ ADR-0005 D3-1 の末尾の表は、この表に置き換える。古い表は `l
 実装 (`mlndl-netbox`) で、fixture と実データで確かめる。
 
 - LAG の入れ子を NetBox が禁じるか
-- CircuitTermination に `trace` があるか、`connected_endpoints` が回線を越えたときに何を返すか
+- CircuitTermination に `trace` があるか、`connected_endpoints` が回線を越えたときに何を返すか。**Interface の `trace` は回線を越えて相手の Interface まで届く**ことを 2026-12-12 にデモ (NetBox 4.7.7) で確かめた。応答は区間の並びで、1 つの区間は `[近い端の一覧, ケーブル, 遠い端の一覧]`。盤のポートと回線の終端は区間のあいだに出る。CircuitTermination の `trace` は使っていない
 - Cable の `a_terminations` の JSON のキー
-- `/api/status/` に認証が要るか、`plugins` で入れたプラグインを見分けられるか
+- `/api/status/` に認証が要るか、`plugins` で入れたプラグインを見分けられるか。**認証は要る** (2026-12-12 にデモで確かめた。トークンがないと 403)。プラグインの見分けは未確認
 - VNI を L2VPN の `identifier` に入れる運用がふつうか
 - Platform の `parent`、RackGroup の slug
 
