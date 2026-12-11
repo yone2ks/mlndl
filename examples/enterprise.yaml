@@ -1,7 +1,8 @@
 # 企業網: 本社のキャンパスと 3 つの拠点、事業者網、クラウド (ndl-viz のデモ「企業網」)
 #
 # 構成:
-#   東京 (本社)   キャンパスの 3 層 (core / distribution / access) と WAN のルーター 2 台。OSPF area 0
+#   東京 (本社)   キャンパスの 3 層 (core / distribution / access) と WAN のルーター 2 台。OSPF area 0。
+#                ゲスト用の無線は VRF (vrf-guest) に分け、インターネットにだけ出す
 #   大阪 (支社)   ルーター 2 台とスイッチ。LAN のゲートウェイはルーターの VRRP
 #   名古屋 (支社) ルーターとスイッチ。本社の office の VLAN を広域イーサで延ばしている
 #   福岡 (営業所) ルーター 1 台
@@ -20,6 +21,10 @@
 #   (2) 名古屋の office は本社と同じセグメント (VLAN 110 を広域イーサで延ばす)。ゲートウェイは本社の distribution なので、
 #       名古屋の端末の通信は広域イーサを渡って本社で折り返す。名古屋のルーターも同じセグメントにいる
 #   (3) 東京 - 大阪の専用線は 2 本だが、BGP は別のルーターの組で張る。片方の事業者が止まっても、もう一方の組が残る
+#   (4) ゲスト (VLAN 130) の SVI は vrf-guest にあり、distribution から core2 を経て Tokyo-RTR-2 まで VRF-lite
+#       (core1 は通さない。ゲストの上りは冗長にしない)
+#       (同じ物理リンクの上の .130 のサブ IF) で運ぶ。社内の VLAN と同じアクセススイッチ・同じ上りを通るが、経路は交わらない。
+#       Tokyo-RTR-2 で NAT してインターネットへ出す (NAT と VRF 間の経路の漏らしは書かない。ADR-0011 の表現の指針)
 
 ndl_version: "1.0"
 
@@ -95,14 +100,17 @@ layer1:
     - {id: tokyo-acc1-te2, node: tokyo-acc1, name: Te1/1/2}
     - {id: tokyo-acc1-gi1, node: tokyo-acc1, name: Gi1/0/1}
     - {id: tokyo-acc1-gi2, node: tokyo-acc1, name: Gi1/0/2}
+    - {id: tokyo-acc1-gi3, node: tokyo-acc1, name: Gi1/0/3}
     - {id: tokyo-acc2-te1, node: tokyo-acc2, name: Te1/1/1}
     - {id: tokyo-acc2-te2, node: tokyo-acc2, name: Te1/1/2}
     - {id: tokyo-acc2-gi1, node: tokyo-acc2, name: Gi1/0/1}
     - {id: tokyo-acc2-gi2, node: tokyo-acc2, name: Gi1/0/2}
+    - {id: tokyo-acc2-gi3, node: tokyo-acc2, name: Gi1/0/3}
     - {id: tokyo-acc3-te1, node: tokyo-acc3, name: Te1/1/1}
     - {id: tokyo-acc3-te2, node: tokyo-acc3, name: Te1/1/2}
     - {id: tokyo-acc3-gi1, node: tokyo-acc3, name: Gi1/0/1}
     - {id: tokyo-acc3-gi2, node: tokyo-acc3, name: Gi1/0/2}
+    - {id: tokyo-acc3-gi3, node: tokyo-acc3, name: Gi1/0/3}
     # ── 大阪 ──
     - {id: osaka-rtr1-ge0, node: osaka-rtr1, name: Gi0/0/0}
     - {id: osaka-rtr1-ge1, node: osaka-rtr1, name: Gi0/0/1}
@@ -243,6 +251,29 @@ layer2:
         - {interface: tokyo-acc1-gi2}
         - {interface: tokyo-acc2-gi2}
         - {interface: tokyo-acc3-gi2}
+    # 本社のゲスト用の無線 (各階の AP)。SVI は vrf-guest
+    - id: vlan-130
+      vlan_id: 130
+      name: guest
+      trunk_ports:
+        - {interface: tokyo-dist1-te3}
+        - {interface: tokyo-dist2-te3}
+        - {interface: tokyo-dist1-te5}
+        - {interface: tokyo-dist1-te6}
+        - {interface: tokyo-dist1-te7}
+        - {interface: tokyo-dist2-te5}
+        - {interface: tokyo-dist2-te6}
+        - {interface: tokyo-dist2-te7}
+        - {interface: tokyo-acc1-te1}
+        - {interface: tokyo-acc1-te2}
+        - {interface: tokyo-acc2-te1}
+        - {interface: tokyo-acc2-te2}
+        - {interface: tokyo-acc3-te1}
+        - {interface: tokyo-acc3-te2}
+      access_ports:
+        - {interface: tokyo-acc1-gi3}
+        - {interface: tokyo-acc2-gi3}
+        - {interface: tokyo-acc3-gi3}
     # 大阪の LAN
     - id: vlan-210
       vlan_id: 210
@@ -253,10 +284,21 @@ layer2:
         - {interface: osaka-sw-gi50}
 
   subinterfaces:
+    # ゲストの VRF-lite。routed リンクの上に 802.1Q タグ 130 のサブ IF を作る (本体の IF は default VRF のまま)
+    - {id: subif-tokyo-dist1-te2-130, attaches_to: {interface: tokyo-dist1-te2}, vlan_id: 130, name: Te1/0/2.130}
+    - {id: subif-tokyo-core2-te2-130, attaches_to: {interface: tokyo-core2-te2}, vlan_id: 130, name: Te1/0/2.130}
+    - {id: subif-tokyo-dist2-te2-130, attaches_to: {interface: tokyo-dist2-te2}, vlan_id: 130, name: Te1/0/2.130}
+    - {id: subif-tokyo-core2-te3-130, attaches_to: {interface: tokyo-core2-te3}, vlan_id: 130, name: Te1/0/3.130}
+    - {id: subif-tokyo-core2-te1-130, attaches_to: {interface: tokyo-core2-te1}, vlan_id: 130, name: Te1/0/1.130}
+    - {id: subif-tokyo-rtr2-te0-130,  attaches_to: {interface: tokyo-rtr2-te0},  vlan_id: 130, name: Te0/0/0.130}
     # Direct Connect の private VIF。vlan_id は AWS が VIF を作るときに割り当てた 802.1Q タグ
     - {id: subif-tokyo-rtr1-ge3-101, attaches_to: {interface: tokyo-rtr1-ge3}, vlan_id: 101, name: Gi0/0/3.101}
 
 layer3:
+  vrfs:
+    # VRF-lite なので RD / RT は書かない
+    - {id: vrf-guest, description: "Guest Wi-Fi. Internet only, NAT on Tokyo-RTR-2"}
+
   interfaces:
     # ── ループバック ──
     - {id: tokyo-rtr1-lo,  node: tokyo-rtr1,  name: Loopback0, ip: 10.255.0.1/32}
@@ -293,6 +335,18 @@ layer3:
        gateway_redundancy: [{mode: vrrp, group_id: 120, vip: 10.120.0.1, priority: 100}]}
     - {id: tokyo-dist2-vlan120, node: tokyo-dist2, name: Vlan120, attaches_to: {vlan: vlan-120}, ip: 10.120.0.3/24,
        gateway_redundancy: [{mode: vrrp, group_id: 120, vip: 10.120.0.1, priority: 110}]}
+
+    # ── 東京: ゲスト (vrf-guest)。SVI の VRRP と、core2 を経て Tokyo-RTR-2 までの VRF-lite ──
+    - {id: tokyo-dist1-vlan130, node: tokyo-dist1, name: Vlan130, attaches_to: {vlan: vlan-130}, ip: 10.130.0.2/24, vrf: vrf-guest,
+       gateway_redundancy: [{mode: vrrp, group_id: 130, vip: 10.130.0.1, priority: 110}]}
+    - {id: tokyo-dist2-vlan130, node: tokyo-dist2, name: Vlan130, attaches_to: {vlan: vlan-130}, ip: 10.130.0.3/24, vrf: vrf-guest,
+       gateway_redundancy: [{mode: vrrp, group_id: 130, vip: 10.130.0.1, priority: 100}]}
+    - {id: tokyo-core2-te2-130, node: tokyo-core2, name: Te1/0/2.130, attaches_to: {subinterface: subif-tokyo-core2-te2-130}, ip: 10.130.255.1/30, vrf: vrf-guest}
+    - {id: tokyo-dist1-te2-130, node: tokyo-dist1, name: Te1/0/2.130, attaches_to: {subinterface: subif-tokyo-dist1-te2-130}, ip: 10.130.255.2/30, vrf: vrf-guest}
+    - {id: tokyo-core2-te3-130, node: tokyo-core2, name: Te1/0/3.130, attaches_to: {subinterface: subif-tokyo-core2-te3-130}, ip: 10.130.255.5/30, vrf: vrf-guest}
+    - {id: tokyo-dist2-te2-130, node: tokyo-dist2, name: Te1/0/2.130, attaches_to: {subinterface: subif-tokyo-dist2-te2-130}, ip: 10.130.255.6/30, vrf: vrf-guest}
+    - {id: tokyo-core2-te1-130, node: tokyo-core2, name: Te1/0/1.130, attaches_to: {subinterface: subif-tokyo-core2-te1-130}, ip: 10.130.255.9/30, vrf: vrf-guest}
+    - {id: tokyo-rtr2-te0-130,  node: tokyo-rtr2,  name: Te0/0/0.130, attaches_to: {subinterface: subif-tokyo-rtr2-te0-130},  ip: 10.130.255.10/30, vrf: vrf-guest}
 
     # ── 専用線 ──
     - {id: tokyo-rtr1-ge1-l3, node: tokyo-rtr1, name: Gi0/0/1, attaches_to: {interface: tokyo-rtr1-ge1}, ip: 10.0.0.1/30}
@@ -333,6 +387,10 @@ control_plane:
   ospf:
     - id: ospf-tokyo
       nodes: [{node: tokyo-rtr1}, {node: tokyo-rtr2}, {node: tokyo-core1}, {node: tokyo-core2}, {node: tokyo-dist1}, {node: tokyo-dist2}]
+    # ゲストの VRF の OSPF (VRF ごとの別のインスタンス)。Tokyo-RTR-2 がデフォルトルートを流す
+    - id: ospf-guest
+      vrf: vrf-guest
+      nodes: [{node: tokyo-rtr2}, {node: tokyo-core2}, {node: tokyo-dist1}, {node: tokyo-dist2}]
 
   bgp:
     - id: bgp-default
@@ -353,6 +411,11 @@ control_plane:
     - {id: ospf-adj-tokyo-core1-dist2, type: ospf, instance: ospf-tokyo, from: {node: tokyo-core1, interface: tokyo-core1-te3-l3}, to: {node: tokyo-dist2, interface: tokyo-dist2-te1-l3}, area: "0.0.0.0"}
     - {id: ospf-adj-tokyo-core2-dist1, type: ospf, instance: ospf-tokyo, from: {node: tokyo-core2, interface: tokyo-core2-te2-l3}, to: {node: tokyo-dist1, interface: tokyo-dist1-te2-l3}, area: "0.0.0.0"}
     - {id: ospf-adj-tokyo-core2-dist2, type: ospf, instance: ospf-tokyo, from: {node: tokyo-core2, interface: tokyo-core2-te3-l3}, to: {node: tokyo-dist2, interface: tokyo-dist2-te2-l3}, area: "0.0.0.0"}
+
+    # ── 東京のゲスト (vrf-guest の OSPF)。社内の隣接と同じ物理リンクの上の .130 のサブ IF で張る ──
+    - {id: ospf-adj-tokyo-guest-core2-dist1, type: ospf, instance: ospf-guest, from: {node: tokyo-core2, interface: tokyo-core2-te2-130}, to: {node: tokyo-dist1, interface: tokyo-dist1-te2-130}, area: "0.0.0.0"}
+    - {id: ospf-adj-tokyo-guest-core2-dist2, type: ospf, instance: ospf-guest, from: {node: tokyo-core2, interface: tokyo-core2-te3-130}, to: {node: tokyo-dist2, interface: tokyo-dist2-te2-130}, area: "0.0.0.0"}
+    - {id: ospf-adj-tokyo-guest-rtr2-core2,  type: ospf, instance: ospf-guest, from: {node: tokyo-rtr2,  interface: tokyo-rtr2-te0-130},  to: {node: tokyo-core2, interface: tokyo-core2-te1-130}, area: "0.0.0.0"}
 
     # ── 拠点の中の iBGP (ループバックどうし) ──
     - {id: bgp-peer-tokyo-rtr1-rtr2, type: bgp, from: {node: tokyo-rtr1, update_source: tokyo-rtr1-lo}, to: {node: tokyo-rtr2, update_source: tokyo-rtr2-lo}, address_families: [ipv4_unicast]}
