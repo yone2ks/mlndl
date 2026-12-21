@@ -52,12 +52,31 @@
 
 | キー | 意味 | 値の例 |
 |------|------|--------|
-| `tenant` | テナント (管理・課金の単位) | `acme` |
+| `tenant` | テナント (管理・課金・所有の単位)。VRF とは別の軸 (下の「`tenant` と VRF」) | `acme` |
 | `env` | 環境区分 | `prod` / `stg` / `dev` |
 | `stage` | デプロイ段階 | `canary` / `ga` |
 | `owner` | 責任チーム | `net-infra` |
 | `cost-center` | コストセンター | `eng-platform` |
 | `cluster` | ハイパーバイザのクラスタ (VM が vMotion / HA で移れる範囲)。ホストに書き、VM には書かない (VM のクラスタは `attaches_to` のホストから分かる) | `prod` |
+
+#### `tenant` と VRF
+
+`tenant` は「誰のものか」(所有・課金の単位)、VRF は「どのルーターのどの経路表か」(転送の実体) で、別の軸です。
+1 対 1 になるとは限りません。
+
+- 1 つのテナントが複数の VRF を持つ (本番と開発、DMZ と内部)
+- 1 つの VRF を複数のテナントで使う (小さなテナントを相乗りさせる VRF、共用のサービスの VRF)
+- L2 だけのテナント (VRF を持たない)
+- VM やサーバーは VRF を持たなくても (自分の default のルーティング表だけでも)、テナントは持つ
+
+書き方の指針:
+
+- `tenant` はテナントのものである機器 (VM・サーバー・テナント専用の FW など) に書きます。
+  ESXi・vSwitch・leaf のような共用の基盤には書きません (1 台に 2 つのテナントが載るので、値が 1 つの `labels` では書けません)
+- 値は VRF の id と字面をそろえないでください (`tenant: tenant-a` と `vrf-tenant-a`)。`labels` の値は参照ではない
+  ([ADR-0009](decisions/0009-membership-orthogonality.md)) のに、VRF を指しているように読めます。会社や部署の名前 (`a-company`) にします
+- テナントのネットワークの範囲 (VRF のルーター・VLAN・ゲートウェイの先の機器) は、`tenant` ではなく VRF と参照から導きます。
+  ndl-viz では VRF のバッジを押すと、その VRF の IF を持つ機器・VLAN と、その VLAN の先の VM・サーバーまで出ます
 
 ---
 
