@@ -5,8 +5,10 @@
 #   - ラック rack-a01: ESXi 3 台。ホストごとの vSwitch (ADR-0030) に FW 2 台とアプリの VM 4 台が載る
 #   - ラック rack-a02: ベアメタルのサーバー 2 台と、外 (インターネット) に出る border 2 台
 #   - underlay と overlay は spine と leaf の 1 本の eBGP で運ぶ (ipv4_unicast と l2vpn_evpn)
-#   - テナント 2 つ (VRF tenant-a / tenant-b) は L3VNI で leaf の間をつなぎ、border には VRF-lite で渡す
-#   - labels: ラック (rack)、vSphere のクラスタ (cluster: edge / compute)、テナント (tenant)
+#   - テナント 2 つ (a-company と b-company。VRF は vrf-tenant-a / vrf-tenant-b) は L3VNI で leaf の間をつなぎ、border には VRF-lite で渡す
+#   - labels: ラック (rack)、vSphere のクラスタ (cluster: edge / compute)、テナント (tenant: a-company / b-company)
+#     tenant は所有の単位で、VRF とは別の軸 (docs/label-vocabulary.md)。VM とサーバーにだけ書き、ESXi・leaf には書かない
+#     (1 台に 2 つのテナントが載る)。値は参照ではないので、VRF の id とは別の名前にしてある
 #
 # 層をまたいで読むところ:
 #   (1) 同じセグメントが 2 つのラックにまたがる
@@ -51,16 +53,16 @@ layer1:
     - {id: vsw-esxi03-prod, name: vDS-Prod@ESXi-03, role: vswitch, attaches_to: esxi-03}
 
     # ── VM ──
-    - {id: vfw-a1, name: vFW-A1, role: firewall, implementation: vm, device_type: fortigate_vm, attaches_to: esxi-01, labels: {tenant: tenant-a}}
-    - {id: vfw-a2, name: vFW-A2, role: firewall, implementation: vm, device_type: fortigate_vm, attaches_to: esxi-01, labels: {tenant: tenant-a}}
-    - {id: app-a1, name: App-A1, role: server, implementation: vm, device_type: linux, attaches_to: esxi-02, labels: {tenant: tenant-a}}
-    - {id: app-a2, name: App-A2, role: server, implementation: vm, device_type: linux, attaches_to: esxi-03, labels: {tenant: tenant-a}}
-    - {id: app-b1, name: App-B1, role: server, implementation: vm, device_type: linux, attaches_to: esxi-02, labels: {tenant: tenant-b}}
-    - {id: app-b2, name: App-B2, role: server, implementation: vm, device_type: linux, attaches_to: esxi-03, labels: {tenant: tenant-b}}
+    - {id: vfw-a1, name: vFW-A1, role: firewall, implementation: vm, device_type: fortigate_vm, attaches_to: esxi-01, labels: {tenant: a-company}}
+    - {id: vfw-a2, name: vFW-A2, role: firewall, implementation: vm, device_type: fortigate_vm, attaches_to: esxi-01, labels: {tenant: a-company}}
+    - {id: app-a1, name: App-A1, role: server, implementation: vm, device_type: linux, attaches_to: esxi-02, labels: {tenant: a-company}}
+    - {id: app-a2, name: App-A2, role: server, implementation: vm, device_type: linux, attaches_to: esxi-03, labels: {tenant: a-company}}
+    - {id: app-b1, name: App-B1, role: server, implementation: vm, device_type: linux, attaches_to: esxi-02, labels: {tenant: b-company}}
+    - {id: app-b2, name: App-B2, role: server, implementation: vm, device_type: linux, attaches_to: esxi-03, labels: {tenant: b-company}}
 
     # ── ベアメタルのサーバー (ラック rack-a02) ──
-    - {id: bm-a1, name: BM-A1, role: server, implementation: physical, device_type: linux, labels: {rack: rack-a02, tenant: tenant-a}}
-    - {id: bm-b1, name: BM-B1, role: server, implementation: physical, device_type: linux, labels: {rack: rack-a02, tenant: tenant-b}}
+    - {id: bm-a1, name: BM-A1, role: server, implementation: physical, device_type: linux, labels: {rack: rack-a02, tenant: a-company}}
+    - {id: bm-b1, name: BM-B1, role: server, implementation: physical, device_type: linux, labels: {rack: rack-a02, tenant: b-company}}
 
   interfaces:
     # ── spine ──
