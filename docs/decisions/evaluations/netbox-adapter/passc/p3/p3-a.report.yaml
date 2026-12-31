@@ -1,0 +1,16 @@
+# p3-a.report.yaml — L2VPN identifier 重複で止めた報告
+#
+# アダプターはこの fatal 以外の items を出すかどうかは実装の判断。
+# 原因のオブジェクトだけを 1 件で明示する最小の形にする。
+
+schema: mlndl-netbox-report/1
+
+items:
+  - severity: fatal
+    code: l2vpn.identifier-duplicate
+    source: {model: ipam.l2vpn, pks: [1, 2]}
+    target: null
+    message: >
+      L2VPN.identifier 10100 が範囲の中で 2 つの L2VPN (pk 1: l2vni-10100-tenant-a,
+      pk 2: l2vni-10100-tenant-b) に付いている。mlndl の VNI は全体で一意なので、
+      片方の identifier を直すか、どちらか一方を範囲外にしてから再実行する

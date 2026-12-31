@@ -10,6 +10,8 @@
   SVI 規範の改訂、スコープ表の実装同期。[ADR-0014](0014-vteps.md) (2026-10-20) — D4 補則に問い 4 (方式中立) を追加。
   [ADR-0010](0010-control-plane-separation.md) (2026-11-01) — 制御プレーンを `control_plane` に分離 (D1・D3-1 の制御プレーンの行、P6、BGP unnumbered の規則)。
   2026-11-07 — D5 の Phase の札をやめ、先送りした項目を [deferred.md](deferred.md) にまとめた。
+  [ADR-0030](0030-vswitch-as-node.md) (2026-12-06) — D1 (a) の「物理構成図」の定義を「箱と線。物理か仮想かは問わない」に直した (語は残す)。
+  [ADR-0031](0031-netbox-adapter-contract.md)・[ADR-0032](0032-netbox-mapping.md) (2026-12-09) — D3-1 の末尾の NetBox の IF 種別の表を ADR-0032 D3 に置き換えた。
   改訂箇所には注記を入れ、元の記述は履歴として残す。一覧は末尾の「実装同期メモ」を参照
 
 ## Context
@@ -56,7 +58,7 @@ mlndl の表現対象を、ユーザー発話に基づき以下の **三側面 (
 
 | 記号 | 側面 | 内容 | RFC 8345 対応 |
 |------|------|------|--------------|
-| (a) | **物理構成図** | ノード (箱) と物理ケーブル (線) で構成される下位レイヤー | physical-network-topology, supporting-node/link の被支持側 |
+| (a) | **物理構成図** | ノード (箱) とポートを結ぶ線で構成される下位レイヤー。箱と線が物理か仮想かは問わない (ハイパーバイザ・VM・vSwitch・コンテナの veth も同じ形で書く。ADR-0030 で改訂。元は「ノード (箱) と物理ケーブル (線)」) | physical-network-topology, supporting-node/link の被支持側 |
 | (b) | **論理構成図** | VLAN / VRF / VxLAN / 隣接関係など、上位プロトコルの存在と形 | l3-unicast-topology, l2-network-topology |
 | (c) | **物理-論理連携** | (a) と (b) を結ぶ supporting 関係。`attaches_to` 単一フィールドで表現 | supporting-* (node / termination-point / link) |
 
@@ -286,6 +288,8 @@ layer3:
 
 NetBox → mlndl アダプター実装時の参照表:
 
+> **置き換え ([ADR-0032](0032-netbox-mapping.md) D3, 2026-12-09)**: 下の表は NetBox のアダプターの最初の試案で、履歴として残す。今の表は ADR-0032 D3 にある。下の表は `layer1.port_channels` と「`name` が `vlan-N` なら SVI」を前提にしていて、ADR-0023 と ADR-0011 D11 に合わない
+
 | NetBox `type` | mlndl 層 |
 |--------------|---------|
 | `1000base-t` / `10gbase-x-sfpp` / `25gbase-x-sfp28` / `100gbase-x-qsfp28` 等の物理メディア | `layer1.interfaces` |
@@ -318,6 +322,7 @@ NetBox → mlndl アダプター実装時の参照表:
 | L2 トンネル (EoGRE / L2TPv3 / OTV) | Phase 2 で再判断 |
 | 別パラダイムプロトコル (PIM / MPLS-LDP / Segment Routing) | Phase 2+ |
 | **ポリシールーティング (PBR) / VRF 間のスタティックリーク (route leak / import-map)** (ラウンド4 Pass C で追加) | 上位ツール。D4 補則の問い 2 (転送テーブルの個別エントリ) |
+| **パッチパネル・中継盤 (前面 / 背面のポートの対応・盤の位置・配線の経路)** (2026-11-30 に追加) | DCIM (NetBox のケーブルと `trace()` など)。L1 リンクは端の機器の L1 IF どうしの 1 本で書き、経由する盤は `description` に書く。D4 補則の問い 5 (盤のポート番号は配線のための値で、構成図を読む人が関係を読む値ではない)。盤をノードにすると、L1 IF の対向を 1 ホップたどる導出 (VLAN の端点・セッションの通り道・ES の脚の検査) が盤で止まる |
 | **スタティックルート / デフォルトルート / redistribute / network 文** (ADR-0011 D2 で追加) | 上位ツール (Ansible / NetBox config context)。ホストのデフォルトゲートウェイは、同一サブネットの SVI の `ip` または `gateway_redundancy.vip` から導出できる |
 
 > **ADR-0011 D4 / D8 で改訂 (2026-10-04)**: 上表の「MAC アドレス全般」のうち、`gateway_redundancy` の
@@ -533,6 +538,8 @@ VLAN のポートの `node` は、ADR-0013 (Pass A) では「任意 (書けば�
 | D3-2・D4 補則 | 問い 5 (構成図の粒度) を追加。`anycast_mac` / `system_mac` をスコープ外に戻した | ADR-0022 (2026-11-08) |
 | D3-2 | EVPN Ethernet Segment を `layer1.ethernet_segments` として扱った (MLAG / vPC / MC-LAG と同じ形) | ADR-0023 (2026-11-08) |
 | D3-1 Phase 1 表 | `layer1.nodes` の `overrides` をなくした | ADR-0024 (2026-11-09) |
+| D3-2 | パッチパネル・中継盤をスコープ外に追加 (行き先は DCIM) | 5 つのエージェントの検討とユーザー判断 (2026-11-30) |
+| D3-1 末尾 (NetBox Interface type 振り分けマトリクス) | ADR-0032 D3 に置き換えた。元の表は履歴として残す | ADR-0031・ADR-0032 (2026-12-09) |
 
 ## References
 

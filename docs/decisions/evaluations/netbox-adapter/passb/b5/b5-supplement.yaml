@@ -1,0 +1,27 @@
+# b5-supplement.yaml — 補足ファイルの具体例 (S1 の『SVI 結び付きは専用の形』)
+#
+# ADR-0031 D8 の案 C:
+#   - 本線は mlndl と同じ区画名 (layer2.vteps, layer1.ethernet_segments, layer1.nodes (vSwitch) など)
+#   - SVI の結び付きとサブ IF のタグ番号だけは専用の形 (NetBox の {model, pk} で引く)
+#
+# ファイル名 (ADR-0031 D8 Decision): netbox-supplement.yaml。ここは試し書きなので b5-supplement.yaml とした
+#
+# この補足を b5.netbox.json に適用すると、b5-supplemented.yaml ができる
+
+netbox:
+  # SVI 結び付きは専用の形で、NetBox の PK を引く
+  svi_bindings:
+    - interface: {model: dcim.interface, pk: 110}   # east-leaf-01 の vlan100
+      vlan: vlan-100                                 # mlndl の id を指す
+    - interface: {model: dcim.interface, pk: 210}   # east-leaf-02 の vlan100
+      vlan: vlan-100
+
+  # サブ IF のタグ番号の上書き (今回は未使用。S7 の「タグ剝がし」の現場で使う)
+  subinterface_tags: []
+
+# NetBox にないものを mlndl と同じ区画名で書く部分 (今回はなし。b6 で使う)
+# layer2:
+#   vteps: [...]
+# layer1:
+#   ethernet_segments: [...]
+#   nodes: [...]   # vSwitch

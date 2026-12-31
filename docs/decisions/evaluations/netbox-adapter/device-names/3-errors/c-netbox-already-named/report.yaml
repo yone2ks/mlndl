@@ -1,0 +1,14 @@
+schema: mlndl-netbox-report/1
+summary:
+  fatal: 1
+  dropped: 0
+  out_of_scope: 0
+  transformed: 0
+  inferred: 0
+items:
+- severity: fatal
+  code: device.named-in-netbox
+  source:
+    model: dcim.device
+    pk: 20
+  message: Device 20 には NetBox の名前 'leaf1' があるので、補足の名前 'leaf1-new' は使えません。device_names は名前のない機器のためのものです。id を変えたいときは NetBox の名前を直してください

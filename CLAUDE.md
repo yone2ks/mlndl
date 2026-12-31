@@ -32,14 +32,14 @@ MLNDL 原案 (NAIST, 2011) で提案した**マルチレイヤ NDL（MLNDL）** 
 ```
 【ソース層】
   neteye / NetBox / 手書き YAML
-       ↓（アダプター経由）
+       ↓（アダプター経由。NetBox は別リポジトリの mlndl-netbox。ADR-0031）
 【mlndl】← このパッケージ（スキーマ・パーサー・バリデーター・エクスポーター）
        ↓
 【利用層】
   ndl-viz（可視化）/ eve-lab-builder（EVE-NG デプロイ）
 ```
 
-mlndl は EVE-NG を知らない。ndl-viz も知らない。純粋な中間フォーマットライブラリ。
+mlndl は EVE-NG を知らない。ndl-viz も NetBox も知らない。純粋な中間フォーマットライブラリ。アダプターは別リポジトリに置き、ソースのシステムの事情はそちらに閉じる。
 
 ---
 
@@ -56,6 +56,7 @@ RFC8345 の "supporting" 関係（下位層が上位層の物理基盤となる�
 | ノード | `attaches_to: eve-server`（文字列） | この VM はこのホスト上で動く | supporting-node |
 | ノード | `attaches_to: {node: eve-server}` | 同上（オブジェクト形式）— プログラム生成時はこちらを推奨 | supporting-node |
 | インターフェース | `attaches_to: {interface: leaf1-swp51}` | この論理 IF はこの物理ポート (L1 IF) で実現 | supporting-termination-point |
+| L1 IF | `attaches_to: {interface: esxi-01-vmnic0}` | この L1 IF は別の L1 IF の上で実現（vSwitch のアップリンク、SR-IOV の VF。ADR-0030） | supporting-termination-point |
 | LAG | `attaches_to: {lag: lag-border1-po1}` | routed LAG / LAG 上のサブ IF | supporting-termination-point |
 | VLAN | `attaches_to: {vlan: vlan-100}` | SVI | supporting-termination-point |
 | サブ IF | `attaches_to: {subinterface: subif-br1-eth0-10}` | サブ IF に載る L3 IF | supporting-termination-point |
@@ -115,10 +116,10 @@ implementation: container   # コンテナ
 role: spine        # 自由文字列。構文制約なし。未指定でも valid
 ```
 
-**推奨語彙 (informative)**: `docs/role-vocabulary.md` を参照。以下の 9 語が推奨値として定義されており、ndl-viz の既定スタイルが適用される:
+**推奨語彙 (informative)**: `docs/role-vocabulary.md` を参照。以下の 10 語が推奨値として定義されており、ndl-viz の既定スタイルが適用される:
 
 ```
-spine | leaf | core | border | server | firewall | load-balancer | hypervisor | management
+spine | leaf | core | border | server | firewall | load-balancer | hypervisor | management | vswitch
 ```
 
 推奨値以外の `role` 値 (例: `tap-aggregator`, `dpu-offload`) も valid。mlndl は warning を出さない。
@@ -190,31 +191,33 @@ cumulus_linux:
 
 機器ごとに変える値（1 台だけ RAM を増やす・別のイメージを試す）も、下流のツールの設定で機器の id を引いて書く。mlndl の機器の `overrides` はなくした（[ADR-0024](docs/decisions/0024-remove-node-overrides.md)。書くと error）。ツール向けの汎用の欄は 1.x では足さない
 
-### 9. 仮想化環境の L1 表現
+### 9. 仮想化環境の L1 表現 — vSwitch はホストごとの L1 の機器
 
-> **根拠: [ADR-0003](docs/decisions/0003-role-vocabulary.md) D1・D6 / [ADR-0005](docs/decisions/0005-mlndl-expressive-scope.md) D1**
+> **→ 詳細: [ADR-0030](docs/decisions/0030-vswitch-as-node.md)**（ADR-0005 D1 の「物理構成図」の定義を直した。drafts/0007 を置き換え）
 
-`vswitch`/`dvswitch` は **L1 canonical roles ではない**。vSwitch はソフトウェア機能であり物理的な「箱」ではないため L1 に属さない。L2 で扱う（drafts/0007。ADR-0018 で `layer2.bridges` の最小の形だけ実装済み）。
-
-**L1 での表現方針**:
+L1 は「箱・ポート・2 点を結ぶ線」の層で、物理に限らない。「物理構成図」の語は残し、定義だけ直した。
 
 ```yaml
-# ハイパーバイザホスト
-- id: esxi-01
-  role: hypervisor
-  implementation: physical
-
-# ハイパーバイザ上の VM ノード
-- id: spine1
-  role: spine
-  implementation: vm
-  attaches_to: esxi-01          # 文字列 = ノードID（糖衣構文）
-  # または attaches_to: {node: esxi-01}
-
-# ESXi の物理 NIC → ToR スイッチへの物理ケーブルは L1 links で表現
+- {id: esxi-01, role: hypervisor, implementation: physical}
+- {id: vsw-esxi01-prod, role: vswitch, attaches_to: esxi-01}             # implementation / device_type は書かない
+- {id: vfw-a1, role: firewall, implementation: vm, attaches_to: esxi-01}
+# interfaces
+- {id: esxi-01-vmnic0, node: esxi-01, name: vmnic0}                      # 物理 NIC はホストのもの。ToR とケーブルで結ぶ
+- {id: vsw-esxi01-prod-uplink0, node: vsw-esxi01-prod, name: uplink0, attaches_to: {interface: esxi-01-vmnic0}}   # vmnic とは線で結ばない
+- {id: port-vfw-a1-port1, node: vsw-esxi01-prod, name: vfw-a1.port1}     # vSwitch のポート。id にホスト名を入れない (D10)
+- {id: vfw-a1-port1, node: vfw-a1, name: port1}                          # vNIC。ポートと仮想の線 (L1 リンク) で結ぶ
 ```
 
-`vswitch`/`dvswitch` の仮想スイッチング機能は `layer2.bridges` の拡張として設計予定（drafts/0007、先送り）。
+- **機器にするもの**（D2）: ホストの上に同じ種類を複数作れ、L1 IF が専属で属する転送の実体（vSS / vDS のホストのインスタンス、Hyper-V の vSwitch・SET、Linux bridge、OVS の bridge。アップリンクのない内部用も）。物理スイッチの VLAN-aware bridge は機器にしない
+- vDS は 1 つの箱にしない（転送はホストごと。`dvswitch` は推奨しない語彙のまま）。vDS の LAG は vSwitch の LAG
+- **vNIC・vmk・veth** は vSwitch のポートと線で結ぶ。ホストの管理 IP はホストの L1 IF（vmk0 / mgmt0）を線で結び、その L1 IF に L3 IF を載せる（`{vlan:}` にしない）
+- **SR-IOV の VF・macvtap** はホストの L1 IF にして PF に `{interface:}` で載せ、vNIC と線で結ぶ（vSwitch を通らない）
+- **VLAN のポート**は vSwitch のポートとアップリンク（の LAG）・VF。vNIC とホストは書かない
+- **検査**（D6、error）: (1) L1 IF は L1 リンク 1 本の端だけ (2) 載る先は自分の機器かホストの L1 IF (3) 1 つの L1 IF の上に別の機器の IF は 1 つまで（同じ機器の VF はいくつでも） (4) ホストに載る機器の線は同じホストの中だけ (5) 別の機器の IF に載る L1 IF は線の端にならない
+- **導出**（D5）: `derive.l1_node_hosts` / `l1_interface_supports` / `vm_egress_paths`（VM が vSwitch・アップリンク・vmnic・ToR のどこから出るか）。VLAN の端点は VM の IP まで届く
+- **エクスポーター**（D9）: ノードの規範キー `attached_interfaces`（アップリンク・VF・macvtap と載る先）
+- **書かない**（D7）: 仮想の線の `link_speed`、MAC・MTU、LACP 以外のチーミング方式、どのアップリンクが転送するか、port group の名前（VLAN の `name`）、DRS / HA の配置の決まり
+- **VM の配置はある時点の配置**（D10）: vMotion を追いかけない。手で書くなら設計どおり、ツールで作るならその時点。VM 向けのポートの id は `port-<vNIC の id>` にしてホスト名を入れない（移すときに直すのは `attaches_to` とポートの `node` だけ）。クラスタはホストに `labels: {cluster: ...}`
 
 ---
 
@@ -264,14 +267,41 @@ informative な指針とし、必要が明確になった時点で構造化構�
 
 > **→ 詳細: [ADR-0017](docs/decisions/0017-sites-and-wan.md)**
 
-- **サイト**は `labels: {site: tokyo}`（値はサイトの名前そのまま。`site-tokyo` としない）。規約で、書かなくても valid。サイト間のリンクは両端の `site` の違いから取り出す
+- **サイト**は `labels: {site: tokyo}`（値はサイトの名前そのまま。`site-tokyo` としない）。規約で、書かなくても valid。サイト間のリンクは両端の `site` の違いから取り出す。NetBox のアダプターを通すと値は Site の slug（`tokyo-dc`）になる。同じトポロジーで slug と手書きの名前を混ぜない（同じサイトが別の枠に分かれる。ADR-0017 D1 の追記）
 - **2 点間の回線**（専用線・L2 専用線・ダークファイバ・波長）は `L1Link`。**事業者網への接続**（IP-VPN・広域イーサ・インターネット・閉域接続）は
   `role: provider-network` の箱ノード + 拠点から箱への `L1Link`。サービスの種類は `role` で分けず箱の `name` に書く。箱は L3 IF を持たない（規約。検査しない）
 - **回線 ID・契約帯域・事業者名**は `description` に書く。書式は決めず、ツールはパースしない。`labels` には書かない。`link_role` に `wan` などの推奨値は足さない
+- **パッチパネル・中継盤**は書かない（ADR-0005 D3-2。2026-11-30）。`L1Link` は端の機器の L1 IF どうしの 1 本で書き、経由する盤は `description` に書く。
+  盤の前面 / 背面の対応・盤の位置・配線の経路は DCIM（NetBox のケーブルと `trace()` など）が管理する。パネルを機器として書くと、L1 IF の対向を 1 ホップたどる導出（VLAN の端点・セッションの通り道・ES の脚の検査）がパネルで止まる
 - **事業者の機器**（PE・クラウドのルーター）との BGP は、相手をトポロジー外 `{address, local_as}` で書く
 - **広域イーサ越しに自社の機器どうしが張る BGP** は、当面は片側をトポロジー外として書く（両端 `node` は ADR-0010 D7 で error）。
   3 拠点以上の広域イーサの OSPF / IS-IS は範囲外。構文は次の ADR で決める
 - **→ ADR-0018 で決着**: 箱の中の L2 の転送は `layer2.bridges`（`ports` は箱のポートだけ）に書き、両端 `node` で書く。トンネルの上のセッションは `update_source` / OSPF の `interface` にトンネル IF を書く
+
+
+### 12. オーバーレイのドメイン — EVPN Multi-Site のトンネルの範囲
+
+> **→ 詳細: [ADR-0029](docs/decisions/0029-overlay-domains.md)**
+
+- オーバーレイのドメイン = 中でフルメッシュに VXLAN のトンネルを張る VTEP の集合。1 つの VTEP は 1 つのドメイン。DCI も 1 つのドメイン
+- 構文は `layer2.overlay_domains: [{id, name?, description?}]`（推奨プレフィックス `od-`）と VTEP の `overlay_domain:`。ドメインは VTEP を並べない（VTEP が単数で指す）
+- 任意。どの VTEP にも書かなければ全 VTEP が 1 つの暗黙のドメイン（今までどおりのフルメッシュ）。書くなら全 VTEP に（混在は error）
+- トンネルの対 = 同じ L2VNI に参加し、同じドメインに属する VTEP どうし。L3VNI は同じ VRF の L2VNI の和集合。L2VNI / L3VNI のスキーマは変えない
+- BGW は書かない。2 つ以上のドメインに VTEP を持つ機器として導く。BGW はサイトの中向けの VTEP と Multi-Site の VIP を別のエントリで書く（ADR-0014 D6）
+- `labels.site` とは別の軸（stretched fabric では 2 拠点が 1 ドメイン）。`role: border-gateway` は informative で validator は読まない
+- 範囲外: 1 本のループバックで 2 つのドメイン、hub-and-spoke の DCI、VNI stitching、RT の付け替え、BUM の方式、多対多
+
+### 13. NetBox からの連携 — 別リポジトリのアダプター
+
+> **→ 詳細: [ADR-0031](docs/decisions/0031-netbox-adapter-contract.md)（契約・規範）/ [ADR-0032](docs/decisions/0032-netbox-mapping.md)（写像・informative）**
+
+- アダプターは別の pip パッケージ `mlndl-netbox`（別リポジトリ）。NetBox → mlndl の片方向。mlndl のソースに NetBox を持ち込まない
+- `transform(IR, 補足, 設定) -> (トポロジー, 報告)` の純粋関数。IR は `mlndl-netbox-ir/1`（REST で取り出し、ケーブルの経路は取り出しで畳む）
+- 報告は mlndl の severity と別の 5 語: `fatal`（止める）/ `dropped`（捨てて報告）/ `out_of_scope`（範囲外。件数だけ）/ `transformed`（書き換えた。既定で出す）/ `inferred`（推定。1.0 では使わない）
+- NetBox の出どころは `meta.netbox.source_refs`（`{<mlndl の id>: [{model, pk}]}`）と `meta.netbox.sites`（slug → 表示名）。`meta` の未知のキーなので言語は変えない
+- 補足 YAML: mlndl と同じ区画名で書く口（id ごとの全置換。VTEP・ES・vSwitch など）と `netbox:` 区画（`svi_bindings`・`subinterface_vlan_ids`・`vc_unfold`・`device_names`。名前のない Device に名前を与える。NetBox の名前は上書きしない）
+- 写像の主な規則: VLAN の id は `vlan-<vid>`、衝突したときだけ Group / Site の slug を末尾に付ける。VC は 1 台に畳み、同じ名前の IF だけ `<name>-member<vc_position>`。名前から SVI やタグを推し量らない
+- 言語の変更は 1 件（SVI の紐づけ忘れを info に）。secondary IP は ADR-0033、L3 IF の IP の重複の検査は ADR-0034 の候補（`deferred.md`）
 
 ---
 
@@ -345,6 +375,9 @@ layer2:
         - {interface: net-wideether-tokyo}
         - {interface: net-wideether-osaka}
       # 方式名（E-LINE / VPLS 等）は書かない。bridge を書かない箱は L2 で透過しない
+
+  # overlay_domains:             # ADR-0029。任意。EVPN Multi-Site のトンネルの範囲（中でフルメッシュに張る VTEP の集合）
+  #   - {id: od-east}             # 推奨プレフィックス od-。VTEP が overlay_domain: で指す。書くなら全 VTEP に
 
   vteps:                         # ADR-0014。VXLAN のトンネル端点。方式名（anycast 等）は構文に出さない
     - id: vtep-leaf1-leaf2       # 推奨プレフィックス vtep-
@@ -489,13 +522,13 @@ mlndl/
 │       ├── __init__.py
 │       ├── schema/
 │       │   ├── layer1.py       # L1Node, L1Interface, L1Link, Lag, EthernetSegment
-│       │   ├── layer2.py       # VLAN, Bridge, VxLAN (l2vni/l3vni), Subinterface
+│       │   ├── layer2.py       # VLAN, Bridge, OverlayDomain, Vtep, VxLAN (l2vni/l3vni), Subinterface
 │       │   ├── layer3.py       # VRF, L3Interface, GatewayRedundancy, TunnelInterface
 │       │   ├── control_plane.py # BGP / OSPF / IS-IS のインスタンス、BFD、routing_neighbors（ADR-0010）
 │       │   ├── refs.py         # Ref（参照先の宣言。ADR-0015）
 │       │   └── topology.py     # MLNDLTopology（ルートモデル。index() / resolve()）
 │       ├── index.py            # IdIndex（id → エンティティの索引）
-│       ├── derive.py           # 参照をたどって求める関係（L2VNI の機器ごとの VLAN ADR-0026、Ethernet Segment の脚 ADR-0023、VLAN の端点 ADR-0013 D7、BGP セッションの両端・AS・通り道 ADR-0010、bridge / トンネル・OSPF / IS-IS の通り道 ADR-0018）
+│       ├── derive.py           # 参照をたどって求める関係（VM の載るホスト・L1 IF の載る先・VM の出口の経路 ADR-0030、L2VNI の機器ごとの VLAN ADR-0026、オーバーレイのドメインとトンネルの対・BGW ADR-0029、Ethernet Segment の脚 ADR-0023、VLAN の端点 ADR-0013 D7、BGP セッションの両端・AS・通り道 ADR-0010、bridge / トンネル・OSPF / IS-IS の通り道 ADR-0018）
 │       ├── parser.py           # yaml.safe_load + 1MB 制限 + ndl_version の検査（pydantic の前）
 │       ├── version.py          # LANGUAGE_VERSION / __version__ / UnsupportedVersionError（ADR-0027）
 │       ├── validator.py        # 整合性チェック
@@ -535,6 +568,7 @@ warning / info も含めて受け取るには `validate_all(topology, strict=Fal
 | VRF ↔ L3VNI | l3vni が vxlan に定義済みか。`VRF.l3vni` と `L3VxLAN.vrf` が双方向で一致するか | error |
 | VTEP | `sources` が L3 IF に存在するか。同じ L3 IF を 2 つの VTEP / 1 つの VTEP に 2 回書いていないか。1 つの VTEP に同じノードの L3 IF を 2 つ書いていないか。共有（`sources` が複数）なら `address` 必須（型）。アドレスが決まらない / VTEP 間で重複していないか。L2VNI の `vteps` が定義済みか（ADR-0014） | error |
 | VTEP の注意 | `sources` が 1 つで `address` が L3 IF の ip と食い違う。ES の脚の機器の一部が、どの VTEP も終端していない（ADR-0023 D7） | warning |
+| オーバーレイのドメイン | `overlay_domain` を書いた VTEP と書かない VTEP の混在、L2VNI の VTEP が 2 つ以上のドメインにまたがるのにそのドメインに VTEP を持つ機器（BGW）がない（error。未定義のドメインがあれば後者は出さない）。どの VTEP も属さないドメイン（warning）。VTEP が 1 つのドメイン・ドメインが 1 つ・セッションとドメインの照合は検査しない（ADR-0029 D5） | error / warning |
 | ノード所属 | L3 IF の `node` が、`attaches_to` の参照先（L1 IF / LAG / サブ IF）のノード（群）に含まれるか（ADR-0011 D9） | error |
 | VLAN のポート | `{interface:}` / `{lag:}` / `{ethernet_segment:}` のどれか 1 つ（型）。同じ VLAN に LAG とそのメンバー、ES とその脚を併記していないか（error）。同じ VLAN に同じ端点を 2 回書いていないか（error）。LAG のメンバーだけなら `{lag:}`、ES の脚の一部だけなら `{ethernet_segment:}` を促す（warning）（ADR-0013・ADR-0023 D7） | error / warning |
 | 参照キー | `attaches_to` のキーがそのエンティティに書けるものか（型。ADR-0001 D8）。参照先がそのキーの種類で定義されているか。キーの取り違え（`{lag: vlan-100}` 等）には正しいキーを示す | error |
@@ -547,15 +581,16 @@ warning / info も含めて受け取るには `validate_all(topology, strict=Fal
 | トンネル | `source` が同じ node の L3 IF か。`destination_interface` が別 node の L3 IF か。`destination_ip` / `destination_interface` がちょうど一方か。外側のアドレスファミリーが source と destination で一致するか。VRF 参照。対向がトポロジー内なのに逆向きのトンネルがなければ info | error / info |
 | 廃止キー | `vlan` / `fhrp` / `gateway_redundancy[].protocol` に移動先を示すエラー（ADR-0011 D10） | error |
 | 旧形式 | L3 IF の `interface`（→ `name`）、短縮形 `interface: vlan-N`、VLAN のポートの `node`、L2VNI の `vtep_source` / `members`・`vlan`（単数。→ `vlans`、ADR-0026）、`layer1.lag` / `layer2.vxlan`（→ 複数形）、IS-IS の `level-*`（→ `level_*`）、`lacp.mode: on` と真偽値（→ `static`）、`lacp.min_links`（→ LAG の直下）（ADR-0028）に移動先を示すエラー（スキーマ）。`{interface: <LAG / VLAN / サブ IF>}` など、その場所に書ける別のキーの id を指したら正しいキーを示すエラー（validator）。読み替えはしない（ADR-0025 D1） | error |
-| L2VNI の VLAN | `vlans` は 1 つ以上・同じ id を 2 回書かない（型）。1 つの VLAN が 2 つの L2VNI に、1 台の機器に同じ L2VNI の VLAN が 2 つ（機器はポート ∪ SVI）、ES の脚の機器で同じ L2VNI の VLAN の番号が違う、同じ L2VNI の SVI の `vrf` が食い違う（error）。同じ L2VNI に同じ `vlan_id` の VLAN が 2 つ、参加ノード（VTEP から導出）に `vlans` のどの VLAN のポートも SVI もない（warning）。重ねて出さない規則あり（ADR-0026 D5） | error / warning |
+| L2VNI の VLAN | `vlans` は 1 つ以上・同じ id を 2 回書かない（型）。1 つの VLAN が 2 つの L2VNI に、1 台の機器に同じ L2VNI の VLAN が 2 つ（機器はポート ∪ SVI）、ES の脚の機器で同じ L2VNI の VLAN の番号が違う、同じ L2VNI の SVI の `vrf` が食い違う（error）。同じ L2VNI に同じ `vlan_id` の VLAN が 2 つ、参加ノード（VTEP から導出）に `vlans` のどの VLAN のポートも SVI もない（warning。2 つ以上のオーバーレイのドメインに VTEP を持つ機器には出さない。ADR-0029 D6）。重ねて出さない規則あり（ADR-0026 D5） | error / warning |
 | VLAN の端点 | ポート → L1 リンクの対向 → 対向の L3 IF を id でたどって求めた端点（1 ホップ。`derive.vlan_endpoints`）の IP が、その VLAN の SVI のサブネットに入っているか。SVI がなければ検査しない（ADR-0013 D7） | info |
 | Ethernet Segment | `members` が 2 つ以上・`{lag:}` か `{interface:}`（型）。同じ機器の脚が 2 つ、1 つの脚（と脚の LAG のメンバー）が 2 つの ES に、LAG とそのメンバーの併記、脚どうしが L1 リンクでつながる（ピアリンクの疑い。`link_role` は見ない）（error）。脚に LAG のメンバーの IF（warning）（ADR-0023 D7） | error / warning |
 | 空のリスト | LAG の `members`・bridge の `ports`・L2VNI の `vteps`・BGP のセッションの `address_families` を書いていて 1 つ以上か。ES の `members` は 2 つ以上（型。文は案内の文）。`lacp` を書くなら `mode` がある（ADR-0028 D3・D4） | error |
 | 数の範囲 | `local_as`・`vni`・BFD のタイマー・`min_links`・トンネルの `mtu` が範囲内か（型。ADR-0028 D5） | error |
 | Route Target | `ASN:NN` または `IP:NN` フォーマットか | error |
 | VLAN ID | `vlan_id` が 1..4094 か（スキーマ）。同一ノード上で別の VLAN エントリが同じ `vlan_id` を使っていないか（別ノードでの番号再利用は許容。ES に載せた VLAN は脚の全機器で数える。VLAN を指す SVI の機器も数える。ADR-0026 D4） | error |
-| 推奨プレフィックス | `link-` / `lag-` / `es-` / `vlan-` / `vni-` / `vrf-` / `tunnel-` / `subif-` / `vtep-` / `bridge-` / `bfd-` / `bgp-peer-` / `ospf-adj-` / `isis-adj-`（ADR-0002 D7。`control_plane.routing_neighbors`） | warning |
-| SVI の紐づけ忘れ | `name` が VLAN らしき名前（`Vlan100` 等）なのに `attaches_to` が未指定 | warning |
+| 載る関係と線 | 1 つの L1 IF が L1 リンク 2 本の端。L1 IF の `attaches_to: {interface:}` の先が自分の機器でもホストでもない。1 つの L1 IF の上に別の機器の L1 IF が 2 つ（同じ機器の IF は数えない）。ホストに載る機器の線の相手が同じホストの機器でもホストでもない。別の機器の IF に載る L1 IF が線の端（ADR-0030 D6） | error |
+| 推奨プレフィックス | `link-` / `lag-` / `es-` / `vlan-` / `vni-` / `vrf-` / `tunnel-` / `subif-` / `vtep-` / `od-` / `bridge-` / `bfd-` / `bgp-peer-` / `ospf-adj-` / `isis-adj-`（ADR-0002 D7。`control_plane.routing_neighbors`） | warning |
+| SVI の紐づけ忘れ | `name` が VLAN らしき名前（`Vlan100` 等）なのに `attaches_to` が未指定。`name` では分類を決めないので `--strict` で止めない（ADR-0011 D11、ADR-0031 D11 で warning から下げた） | info |
 | labels キー | ADR-0002 D1 の ID 正規表現に従っているか（ADR-0009 D3）。値は検査しない | warning |
 | link_speed | `<数値><単位>`（単位は K / M / G / T） の書式か（`10g` / `10Gbps` / `10000` 等は直し方を示す error）。正規形（数値が 1 以上 1000 未満になる単位）でなければ warning。表記は書き換えない（ADR-0021） | error / warning |
 | ルーター ID | ~~bgp/ospf の router_id が layer3.interfaces に定義済みか~~ | **実装しない** — RFC 6286 は BGP Identifier と IF の IP の一致を要求しない。ADR-0016 の一意性チェックに置き換え予定（ADR-0010 D9 で委譲。router_id は control_plane.bgp[].nodes[] に置く） |
@@ -564,7 +599,7 @@ warning / info も含めて受け取るには `validate_all(topology, strict=Fal
 
 ## 実装の状況と先送りした項目
 
-- 実装済み: L1（機器・L1 IF・リンク・LAG）、L2（VLAN・bridge の最小の形・VTEP・VXLAN・サブ IF）、L3（VRF・L3 IF・ゲートウェイ冗長・トンネル IF）、
+- 実装済み: L1（機器・L1 IF・リンク・LAG・Ethernet Segment・vSwitch）、L2（VLAN・bridge の最小の形・VTEP・VXLAN・サブ IF）、L3（VRF・L3 IF・ゲートウェイ冗長・トンネル IF）、
   制御プレーン（BGP・OSPF・IS-IS・BFD・セッション）、パーサー、バリデーター、エクスポーター（YAML・Cytoscape）
 - かつての Phase 1（L1）と Phase 2（L2 / L3 / 制御プレーン）は終わった。「Phase 3+」の札は 2026-11-07 にやめた（ADR-0005 D5 の改訂）
 - 先送りした項目（`parent`・クラウド・問い合わせ・RFC 8345 エクスポーター・ルーター ID・マルチアクセスなど）は、始めるきっかけと一緒に
@@ -604,6 +639,10 @@ warning / info も含めて受け取るには `validate_all(topology, strict=Fal
 | [ADR-0026](docs/decisions/0026-l2vni-vlans.md) | L2VNI に、機器によって番号の違う VLAN を載せる | **C**（2026-11-15 実装） | L2VNI の `vlan`（単数）を `vlans`（リスト）に。旧 `vlan` は移動先を示す error。L2VNI に入る VLAN ではブロードキャストドメインは L2VNI、VLAN のエントリは「番号とポート」。参照は L2VNI → VLAN の片方向（案 C の VLAN → L2VNI は却下）。参加機器は VTEP から、その機器の VLAN はポート ∪ SVI から導く（`derive.vlan_port_nodes` / `vlan_svi_nodes` / `l2vni_node_vlans`）。端点・`vlan_member` エッジはポートだけ。1 台で 2 VLAN・1 VLAN が 2 VNI・ES の脚で番号違い・SVI の VRF 違いは error。anycast の一致は VNI 単位。エクスポーターは L2VNI に `vlans` と `node_vlans: [{node, vlan}]` |
 | [ADR-0027](docs/decisions/0027-compatibility-promise.md) | 互換の約束 | **C**（2026-11-19 実装） | 1.0 の後に 1.x で許す変更（加算・緩和・warning）と 2.0 が要る変更（改名・必須化・既定値・意味・検査の強化）。新しい error は 1.x で足したキー・値だけ。`--strict` はそのバージョンの warning を error にすることだけを約束（CI はマイナーを固定）。`ndl_version` は必須の文字列で「読むのに要る最も古いバージョン」。新しい YAML は `UnsupportedVersionError` 1 本で止める。パッケージの `メジャー.マイナー` = `LANGUAGE_VERSION`。エクスポーターの規範キーと出力の `meta`。`meta` だけが未知のキーを受け付ける。糖衣構文と旧形式の error は 2.0 まで残す |
 | [ADR-0028](docs/decisions/0028-names-and-types.md) | 1.0 の前の名前と型の直し | **C**（2026-11-20 実装） | id を持つエントリの一覧は複数形（`lags` / `vxlans`）、参照キーは単数形、列挙の値は下線区切り（IS-IS の `level_*`）。要素なしでは成り立たないリストは型で 1 つ以上・必須（`vteps` / `address_families` / LAG の `members` / bridge の `ports`）。LACP と BFD のタイマーは既定値なし。`lacp.mode` の `on` → `static`、`min_links` は LAG の直下。`local_as`・`vni`・BFD・`min_links`・トンネルの `mtu` に値域。旧名・旧値は移動先を示す error |
+| [ADR-0029](docs/decisions/0029-overlay-domains.md) | オーバーレイのドメイン — EVPN Multi-Site のトンネルの範囲 | **C**（2026-11-26 実装） | `layer2.overlay_domains` と VTEP の `overlay_domain:`（任意。書かなければ暗黙の 1 つのドメイン、書くなら全 VTEP に）。ドメイン = 中でフルメッシュに張る VTEP の集合、1 VTEP = 1 ドメイン、DCI も 1 つのドメイン。トンネルの対は同じ L2VNI・同じドメインの VTEP どうし、L3VNI は同じ VRF の L2VNI の和集合。BGW は 2 つのドメインに VTEP を持つ機器として導き、ADR-0026 D5 の 10 の warning を出さない。ドメインをまたぐ L2VNI に BGW がなければ error。`role: border-gateway` は informative |
+| [ADR-0030](docs/decisions/0030-vswitch-as-node.md) | vSwitch を L1 の機器として書く (L1 は物理に限らない) | **C**（2026-12-06 実装） | L1 は「箱・ポート・2 点を結ぶ線」の層（ADR-0005 D1 の「物理構成図」の定義を直す）。vSwitch はホストごとの L1 ノード（`role: vswitch`、`attaches_to: <ホスト>`、`implementation` なし）。アップリンクは vmnic に `{interface:}` で載る vSwitch の L1 IF。vNIC・vmk は vSwitch のポートと線で結ぶ。VF / macvtap はホストの L1 IF。検査 5 つ（D6）、導出（`vm_egress_paths` など）、エクスポーターの `attached_interfaces`。VM の配置はある時点の配置で、ポートの id にホスト名を入れない規約（D10）。drafts/0007 を置き換え。推奨語彙に `vswitch` |
+| [ADR-0031](docs/decisions/0031-netbox-adapter-contract.md) | NetBox アダプターの契約 | **C**（2026-12-09） | 別リポジトリ `mlndl-netbox`、片方向。`transform(IR, 補足, 設定)` の純粋関数、IR は `mlndl-netbox-ir/1`。報告の 5 語（`fatal` / `dropped` / `out_of_scope` / `transformed` / `inferred`）。`meta.netbox.source_refs` と `meta.netbox.sites`。補足 YAML は区画名の全置換と `netbox:` 区画。冪等性と id の変わり方。NetBox 4.7 を試験、4.5 より前は止める。プラグインは読まない。言語の変更は SVI の紐づけ忘れを info にする 1 件 |
+| [ADR-0032](docs/decisions/0032-netbox-mapping.md) | NetBox → mlndl の写像 | **C**（informative） | 語のずれ、写像の表、IF の分類（ADR-0005 D3-1 の表を置き換え）、VLAN の id（衝突時だけ接尾辞）、VC の畳み方（`-member<N>`、`vc_unfold`）、サブ IF のタグ（`untagged_vlan`）、anycast gateway の 5 条件と FHRP、トンネルと L2VPN、サイト（slug）、ケーブルと速度（Kbps）、VM |
 | (§6 設計決定) | `lag` 統合設計 | — | `port_channels` + `mlag` → `lag`。ADR-0023 で機器 1 台の LAG と `ethernet_segments` に分け直した |
 
 ---

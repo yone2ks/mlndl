@@ -209,6 +209,15 @@ class TestExport:
         assert ifs["eth0.10"]["attaches_to"] == {"subinterface": "subif-r1-eth0-10"}
         assert ifs["bond0"]["attachment"] == "lag" and ifs["bond0"]["attaches_to"] == {"lag": "lag-r1-bond0"}
 
+    def test_cytoscape_link_carries_interface_ids(self):
+        """リンクは端の L1 IF の id を持つ。サブ IF の parent と id で突き合わせられる (name では引かない)"""
+        out = cytoscape.export(_topo(_subifs(S10).replace(
+            "  ethernet_segments:",
+            "  links:\n    - {id: link-r1-r3, endpoints: [r1-eth0, r3-eth0]}\n  ethernet_segments:")))
+        link = next(e["data"] for e in out["edges"] if e["data"]["id"] == "link-r1-r3")
+        assert (link["source_interface"], link["target_interface"]) == ("r1-eth0", "r3-eth0")
+        assert self._node(out, "r1")["subinterfaces"][0]["parent"] == link["source_interface"]
+
     def test_cytoscape_segment_subif_on_its_node(self):
         out = cytoscape.export(_topo(_subifs(
             "    - {id: subif-r1-a-10, attaches_to: {lag: lag-r1-a}, vlan_id: 10}\n"

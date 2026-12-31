@@ -1,0 +1,71 @@
+ndl_version: "1.0"
+
+# ADR-0030 Pass B b4: Hyper-V の SET (Switch Embedded Teaming)、管理 OS のホスト vNIC 2 つ
+#
+# 書き方:
+#   - SET: 物理 NIC 2 つを 1 つの Virtual Switch にまとめる (LACP は使わない)
+#     → vSwitch のアップリンク 2 つを LAG で束ねずに、別々に attaches_to で vmnic に載せる (b2 と同じ形)
+#   - 管理 OS のホスト vNIC 2 つ (管理・ストレージ、別 VLAN) は vmk / VM と同じ形: ホストの L1 IF + 線 + vSwitch のポート
+#   - LACP を使わないので vSwitch 側に LAG は作らない。ToR 側も LAG / ES を組まない
+
+meta:
+  name: hyperv-set
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - { id: tor1, name: ToR-1, role: leaf, implementation: physical }
+    - { id: tor2, name: ToR-2, role: leaf, implementation: physical }
+    - { id: hyperv-01, name: Hyper-V-01, role: hypervisor, implementation: physical }
+    - { id: vsw-hyperv01-set0, name: SET-0, role: vswitch, attaches_to: hyperv-01 }
+
+  interfaces:
+    - { id: tor1-swp1, node: tor1, name: swp1 }
+    - { id: tor2-swp1, node: tor2, name: swp1 }
+    # ホストの物理 NIC (SET にまとめる 2 本)
+    - { id: hyperv01-nic1, node: hyperv-01, name: NIC1 }
+    - { id: hyperv01-nic2, node: hyperv-01, name: NIC2 }
+    # SET のアップリンク (LACP を使わないので LAG で束ねない。別々に vmnic に載せる)
+    - { id: vsw-hyperv01-set0-up0, node: vsw-hyperv01-set0, name: uplink0, attaches_to: {interface: hyperv01-nic1} }
+    - { id: vsw-hyperv01-set0-up1, node: vsw-hyperv01-set0, name: uplink1, attaches_to: {interface: hyperv01-nic2} }
+    # 管理 OS のホスト vNIC (管理 / ストレージ)。ホストの L1 IF として書く
+    - { id: hyperv01-vnic-mgmt, node: hyperv-01, name: vEthernet-Mgmt }
+    - { id: hyperv01-vnic-storage, node: hyperv-01, name: vEthernet-Storage }
+    # vSwitch 側のポート
+    - { id: vsw-hyperv01-set0-mgmt, node: vsw-hyperv01-set0, name: Mgmt }
+    - { id: vsw-hyperv01-set0-storage, node: vsw-hyperv01-set0, name: Storage }
+
+  links:
+    - { id: link-tor1-hyperv01, endpoints: [tor1-swp1, hyperv01-nic1], link_speed: 10G, link_role: access }
+    - { id: link-tor2-hyperv01, endpoints: [tor2-swp1, hyperv01-nic2], link_speed: 10G, link_role: access }
+    # 管理 OS vNIC ↔ vSwitch のポート (仮想の線)
+    - { id: link-hyperv01-mgmt, endpoints: [hyperv01-vnic-mgmt, vsw-hyperv01-set0-mgmt] }
+    - { id: link-hyperv01-storage, endpoints: [hyperv01-vnic-storage, vsw-hyperv01-set0-storage] }
+
+layer2:
+  vlans:
+    - id: vlan-10          # 管理
+      vlan_id: 10
+      trunk_ports:
+        - {interface: tor1-swp1}
+        - {interface: tor2-swp1}
+        - {interface: vsw-hyperv01-set0-up0}
+        - {interface: vsw-hyperv01-set0-up1}
+      access_ports:
+        - {interface: vsw-hyperv01-set0-mgmt}
+    - id: vlan-20          # ストレージ
+      vlan_id: 20
+      trunk_ports:
+        - {interface: tor1-swp1}
+        - {interface: tor2-swp1}
+        - {interface: vsw-hyperv01-set0-up0}
+        - {interface: vsw-hyperv01-set0-up1}
+      access_ports:
+        - {interface: vsw-hyperv01-set0-storage}
+
+layer3:
+  interfaces:
+    - { id: hyperv01-mgmt-l3, node: hyperv-01, name: vEthernet-Mgmt,
+        attaches_to: {interface: hyperv01-vnic-mgmt}, ip: 10.10.0.11/24 }
+    - { id: hyperv01-storage-l3, node: hyperv-01, name: vEthernet-Storage,
+        attaches_to: {interface: hyperv01-vnic-storage}, ip: 10.20.0.11/24 }

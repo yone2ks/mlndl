@@ -1,0 +1,46 @@
+{
+  "schema": "mlndl-netbox-ir/1",
+  "netbox_version": "4.7.7",
+  "sites": [
+    {"id": 1, "name": "DC1", "slug": "dc1"}
+  ],
+  "regions": [],
+  "site_groups": [],
+  "locations": [],
+  "tenants": [],
+  "device_roles": [
+    {"id": 1, "name": "Spine", "slug": "spine"},
+    {"id": 2, "name": "Leaf", "slug": "leaf"}
+  ],
+  "platforms": [
+    {"id": 1, "name": "Arista EOS", "slug": "arista-eos"}
+  ],
+  "device_types": [
+    {"id": 1, "name": "DCS-7050SX3", "slug": "dcs-7050sx3"}
+  ],
+  "virtual_chassis": [
+    {"id": 5, "name": "mlag-pair", "master": 50}
+  ],
+  "devices": [
+    {"id": 50, "name": null, "role": 2, "site": 1, "platform": 1, "device_type": 1, "virtual_chassis": 5, "vc_position": 1},
+    {"id": 51, "name": null, "role": 2, "site": 1, "platform": 1, "device_type": 1, "virtual_chassis": 5, "vc_position": 2},
+    {"id": 100, "name": "spine1", "role": 1, "site": 1, "platform": 1, "device_type": 1}
+  ],
+  "interfaces": [
+    {"id": 5001, "device": 50, "name": "Ethernet49", "type": "100gbase-x-qsfp28", "speed": 100000000, "cable": 1},
+    {"id": 5002, "device": 50, "name": "Ethernet1", "type": "10gbase-x-sfpp", "speed": 10000000},
+    {"id": 5101, "device": 51, "name": "Ethernet49", "type": "100gbase-x-qsfp28", "speed": 100000000, "cable": 2},
+    {"id": 5102, "device": 51, "name": "Ethernet1", "type": "10gbase-x-sfpp", "speed": 10000000},
+    {"id": 10001, "device": 100, "name": "Ethernet1", "type": "100gbase-x-qsfp28", "speed": 100000000, "cable": 1},
+    {"id": 10002, "device": 100, "name": "Ethernet2", "type": "100gbase-x-qsfp28", "speed": 100000000, "cable": 2}
+  ],
+  "cable_paths": [
+    {"origin": 5001, "destinations": [{"model": "dcim.interface", "pk": 10001}], "cables": [1]},
+    {"origin": 10001, "destinations": [{"model": "dcim.interface", "pk": 5001}], "cables": [1]},
+    {"origin": 5101, "destinations": [{"model": "dcim.interface", "pk": 10002}], "cables": [2]},
+    {"origin": 10002, "destinations": [{"model": "dcim.interface", "pk": 5101}], "cables": [2]}
+  ],
+  "circuits": [],
+  "circuit_terminations": [],
+  "provider_networks": []
+}

@@ -1,0 +1,52 @@
+ndl_version: "1.0"
+
+# ADR-0030 D6 (1) の誤り
+#
+# 何を確かめるか:
+#   - 1 つの L1 IF が L1 リンク 2 本の端になっているとき、ADR-0030 の検査 (1) が error を出す
+#
+# 誤りの箇所:
+#   esxi-01-vmnic0 が link-tor1-esxi-01 (物理) と link-vmnic0-up0 (仮想) の
+#   両方の端になっている (下記の★印)。
+#   正しくは、vSwitch のアップリンクは attaches_to: {interface: vmnic0} で vmnic に載せ、
+#   仮想の線は書かない (valid_virtualized_dc.yaml の書き方)。
+#
+# 期待する結果:
+#   - ADR-0030 D6 (1) の error が 1 つだけ出る (tests/test_vswitch.py)
+
+meta:
+  name: invalid-vswitch-two-links-on-one-interface
+
+layer1:
+  nodes:
+    - { id: tor1, role: leaf, implementation: physical }
+    - { id: esxi-01, role: hypervisor, implementation: physical }
+    - { id: vsw-esxi-01-dvs0, role: vswitch, attaches_to: esxi-01 }
+    - { id: vm-a, role: server, implementation: vm, attaches_to: esxi-01 }
+
+  interfaces:
+    - { id: tor1-swp1, node: tor1, name: swp1 }
+    - { id: esxi-01-vmnic0, node: esxi-01, name: vmnic0 }
+    # 誤りの書き方: attaches_to を書かず、vmnic0 と仮想の線でも結ぶ
+    - { id: vsw-esxi-01-dvs0-uplink0, node: vsw-esxi-01-dvs0, name: uplink0 }
+    - { id: port-vm-a-eth0, node: vsw-esxi-01-dvs0, name: vm-a.eth0 }
+    - { id: vm-a-eth0, node: vm-a, name: eth0 }
+
+  links:
+    - { id: link-tor1-esxi-01, endpoints: [tor1-swp1, esxi-01-vmnic0], link_speed: 10G }  # ★ vmnic0 の 1 本目
+    - { id: link-vmnic0-up0, endpoints: [esxi-01-vmnic0, vsw-esxi-01-dvs0-uplink0] }      # ★ vmnic0 の 2 本目 (検査 (1) 違反)
+    - { id: link-vm-a, endpoints: [vm-a-eth0, port-vm-a-eth0] }
+
+layer2:
+  vlans:
+    - id: vlan-100
+      vlan_id: 100
+      trunk_ports:
+        - {interface: tor1-swp1}
+        - {interface: vsw-esxi-01-dvs0-uplink0}
+      access_ports:
+        - {interface: port-vm-a-eth0}
+
+layer3:
+  interfaces:
+    - { id: vm-a-eth0-l3, node: vm-a, name: eth0, attaches_to: {interface: vm-a-eth0}, ip: 10.100.0.21/24 }

@@ -68,7 +68,7 @@ Pass A のドラフトは Pass C 完了後も削除しない（変更履歴と�
 | ADR | タイトル | Status | Pass |
 |-----|---------|--------|------|
 | [0006](0006-endpoints.md) | L1 リンク端点表現 (`endpoints`) | **Accepted** | C |
-| drafts/0007 | vNIC / vSwitch / bridges | Draft | A |
+| [drafts/0007](drafts/0007-vnic-vswitch-bridges.md) | vNIC / vSwitch / bridges | Superseded by [ADR-0030](0030-vswitch-as-node.md) | A |
 | [drafts/0008](drafts/0008-cloud-networks-scope-location.md) | クラウドネットワークの表現 (`parent` / `labels` / `location`) | Draft | C |
 | [0009](0009-membership-orthogonality.md) | メンバーシップ構成子の直交性 (`attaches_to` / `parent` / `labels`) | **Accepted** | C 相当 |
 
@@ -223,6 +223,12 @@ Pass C (2026-11-15) でも参照の向きは 4/5 が案 A で、ユーザーが�
 | [0028](0028-names-and-types.md) | 1.0 の前の名前と型の直し — `lags` / `vxlans`、IS-IS の `level` を下線に、`lacp.mode` の `static` と LAG の直下の `min_links`、空のリスト・既定値・値域 (2026-11-20 実装) | **Accepted** | C |
 | [drafts/0028](drafts/0028-names-and-types.md) | 同上 Pass A ドラフト (改訂 1) | Superseded by 0028 | A |
 | [evaluations/adr0028](evaluations/adr0028/recommendation.md) | ADR-0028 Pass A の検討と試し書き a1〜a5。Pass B の評価は [evaluation.md](evaluations/adr0028/evaluation.md)、試し書き `passb/` B1〜B6、`passc/` P1〜P3 | — | — |
+| [0029](0029-overlay-domains.md) | オーバーレイのドメイン — EVPN Multi-Site のトンネルの範囲を書く (`overlay_domains`。2026-11-26 実装) | **Accepted** | C |
+| [evaluations/adr0029](evaluations/adr0029/passa-summary.md) | ADR-0029 Pass A の 5 つの報告とまとめ、試し書き a1〜a3。Pass B は [passb/summary.md](evaluations/adr0029/passb/summary.md) と試し書き b1〜b4、Pass C は [passc/](evaluations/adr0029/passc/README.md) | — | — |
+| [0030](0030-vswitch-as-node.md) | vSwitch を L1 の機器として書く (L1 は物理に限らない。2026-12-06 実装) | **Accepted** | C |
+| [evaluations/adr0030](evaluations/adr0030/passa-summary.md) | ADR-0030 Pass A のまとめ (5 つのエージェントの評価 3 回)、[Pass A の草案](evaluations/adr0030/passa-draft-0030.md)、試し書き a1〜a4 | — | — |
+| [evaluations/adr0030/passb](evaluations/adr0030/passb/summary.md) | ADR-0030 Pass B のまとめ (5 つのエージェントの横断の評価) と試し書き b1〜b8 | — | — |
+| [evaluations/adr0030/passc](evaluations/adr0030/passc/README.md) | ADR-0030 Pass C の 5 つの報告と試し書き p1・p2・p3-1〜p3-5 | — | — |
 
 1.0 の後は破壊的な変更にメジャーバージョンの更新が要る、という方針の中身を決める。`ndl_version` を必須にし、YAML より古い mlndl は版の違いを知らせて止まる。
 1.x で許すのはキー・値を足す、値域を広げる、検査を緩める、warning を足すこと。既存の YAML を落とす新しい error は 2.0 まで待ち、`--strict` はその版の warning を error にすることだけを約束する。
@@ -232,3 +238,26 @@ Pass C (2026-11-18) で確定した。1.0 の前の名前と型の直し (`lags`
 ADR-0028 は、1.0 の後は 2.0 が要る名前と型の直しを 1.0 の前に済ませる。id を持つエントリの一覧は複数形 (`lags` / `vxlans`)、列挙の値は下線区切り (IS-IS の `level_1` / `level_2` / `level_all`)。
 要素なしでは成り立たないリスト (`vteps` / `address_families` / LAG の `members` / bridge の `ports`) は 1 つ以上を必須に。LACP と BFD のタイマーは既定値をなくし、`lacp.mode` の `on` を `static` に、`min_links` を LAG の直下に移す。
 `local_as`・`vni`・BFD・トンネルの `mtu` に値域を置く。Pass C (2026-11-20) で確定した。
+
+ADR-0029 は、EVPN Multi-Site のトンネルの範囲を書くために、オーバーレイのドメイン (中でフルメッシュにトンネルを張る VTEP の集合) を足す。
+`layer2.overlay_domains` と VTEP の `overlay_domain:` (任意。書かなければ全 VTEP が 1 つの暗黙のドメイン)。トンネルの対は同じ L2VNI・同じドメインの VTEP どうしで、
+2 つのドメインに VTEP を持つ機器を BGW として導く。Pass A は ADR の本文を書かず、5 つのエージェントの報告と試し書きで検討した。Pass C (2026-11-26) で確定した。
+
+ADR-0030 は、「L1 は物理」という制約を外し、L1 を「箱・ポート・2 点を結ぶ線」の層と読み直す (「物理構成図」の語は残し、定義だけ直す)。そのうえで vSwitch をホストに載る L1 の機器として書く。
+vSwitch のアップリンクは vmnic の上に載る L1 IF (`attaches_to: {interface:}`)、VM の vNIC と vmk は vSwitch のポートと仮想の線で結ぶ。SR-IOV の VF と macvtap はホストの IF を vmnic に載せる。
+スキーマは変えず、検査 5 つ・導出 2 つ・エクスポーターの `attached_interfaces` を足し、推奨語彙に `vswitch` を加える。drafts/0007 を置き換える。Pass C (2026-12-05) で決め、2026-12-06 に実装した。実装のときに D10 (VM の配置はある時点の配置。vMotion を追いかけず、ポートの id にホスト名を入れない規約) を足した。
+
+### NetBox からの連携 (2026-12-09〜)
+
+| ADR | タイトル | Status | Pass |
+|-----|---------|--------|------|
+| [evaluations/netbox-adapter](evaluations/netbox-adapter/README.md) | 検討の体制と計画。Phase 0 の NetBox 4.7 のモデルの棚卸しは [p0-model-map.md](evaluations/netbox-adapter/p0-model-map.md) | — | — |
+| [0031](0031-netbox-adapter-contract.md) | NetBox アダプターの契約 (別リポジトリ・片方向・報告の 5 語・`meta.netbox`・補足 YAML・言語の変更は SVI の紐づけ忘れを info にする 1 件) | **Accepted** | C |
+| [0032](0032-netbox-mapping.md) | NetBox → mlndl の写像 (informative。ADR-0005 D3-1 末尾の IF 種別の表を置き換える) | **Accepted** | C |
+| [evaluations/netbox-adapter/passa](evaluations/netbox-adapter/passa/summary.md) | Pass A のまとめ、6 つのエージェントの報告、試し書き a1〜a3、Pass A の草案 ([draft-0031](evaluations/netbox-adapter/passa/draft-0031.md)・[draft-0032](evaluations/netbox-adapter/passa/draft-0032.md)) | — | — |
+| [evaluations/netbox-adapter/passb](evaluations/netbox-adapter/passb/summary.md) | Pass B のまとめ、6 つのエージェントの報告、試し書き b1〜b7。割れた論点 P1〜P6 は推奨どおりに決定 | — | — |
+| [evaluations/netbox-adapter/passc](evaluations/netbox-adapter/passc/README.md) | Pass C の 6 つの報告 (NetBox 4.7 の事実の確認を含む)、統合のときに直した報告の誤り、試し書き p1〜p4 | — | — |
+
+アダプターは別のリポジトリ (`mlndl-netbox`) で、NetBox → mlndl の片方向。mlndl は NetBox を知らない。
+NetBox にない情報 (SVI と VLAN・サブ IF のタグ・VTEP・ES・anycast gateway・vSwitch) は推定で埋めず、補足の YAML で与える。
+Pass C (2026-12-09) で ADR-0031 (契約・規範) と ADR-0032 (写像・informative) を確定した。言語の変更は SVI の紐づけ忘れを info にする 1 件で、同じ日に実装した。アダプターの実装は `mlndl-netbox` のリポジトリで進める (計画書の実装 1〜3)。

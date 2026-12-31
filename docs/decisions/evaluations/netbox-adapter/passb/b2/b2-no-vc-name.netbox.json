@@ -1,0 +1,30 @@
+{
+  "_comment": [
+    "b2-no-vc-name — VC.name が空のケース。S6-1 の規約で master.name にフォールバックする。",
+    "master = PK 2 なので、ノード id は master.name = 'core-01-master' の slug 'core-01-master'",
+    "",
+    "参考: NetBox の VirtualChassis は name も domain も任意 (null 可)。両方空だと止める (ADR-0032 D6)"
+  ],
+
+  "sites": [{"id": 1, "name": "East Core", "slug": "east-core"}],
+
+  "device_roles": [{"id": 1, "slug": "core"}],
+  "platforms":    [{"id": 1, "slug": "juniper-junos"}],
+
+  "virtual_chassis": [
+    {"id": 1, "name": null, "domain": null, "master": 2,
+     "_note": "VC.name も domain も空。S6-1 で master.name にフォールバック"}
+  ],
+
+  "devices": [
+    {"id": 2, "name": "core-01-master", "role": 1, "site": 1, "platform": 1,
+     "virtual_chassis": 1, "vc_position": 0, "vc_priority": 128},
+    {"id": 3, "name": "core-01-member", "role": 1, "site": 1, "platform": 1,
+     "virtual_chassis": 1, "vc_position": 1, "vc_priority": 1}
+  ],
+
+  "interfaces": [
+    {"id": 101, "device": 2, "name": "ge-0/0/0", "type": "1000base-t"},
+    {"id": 201, "device": 3, "name": "ge-1/0/0", "type": "1000base-t"}
+  ]
+}

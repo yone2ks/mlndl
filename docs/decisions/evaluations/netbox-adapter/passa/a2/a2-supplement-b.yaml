@@ -1,0 +1,113 @@
+# a2 — 案 (b): NetBox のカスタムフィールド・タグの規約で足りない情報を足す
+#
+# 入力: a2.netbox.json + a2-supplement-b.netbox.json (差分)
+#
+# 確かめたいこと:
+#   - カスタムフィールドの規約で VTEP・ES・SVI の結び付き・anycast gateway・L3VNI が書けるか
+#   - 再生成したときに残るのは何か (後述のコメントで整理)
+#
+# 書いた手間:
+#   - NetBox 側に 6 つのカスタムフィールド + 1 つのタグの規約を作る必要がある
+#   - transit VLAN (3001) は NetBox 側に作らないと L3VNI が成り立たない (NetBox の運用ルールが変わる)
+#   - カスタムフィールドの値は NetBox の UI で手入れになり、SVI 100 個あれば 100 回入れる (スクリプト化は可能)
+#   - mlndl 側の id は NetBox から導いた決定的な名前にできる (cf の値から直接)
+#
+# 再生成で残るもの:
+#   - **残る**: NetBox が真実の源。NetBox を直せば次の変換で反映される。source_refs とも相性がよい
+#   - **残らない**: アダプターの規約 (cf の名前・意味) を誰がどこで管理するか。NetBox インスタンスごとに違うと、
+#     YAML を他で再利用できない
+#
+# 想定: a2.netbox.json + カスタムフィールドだけから機械的に作れる。a2-core-only.yaml の足りないものが全部埋まっている
+#
+# 想定の validate: valid のつもり (anycast gateway の IP 重複はゲートウェイ冗長の anycast_gateway で説明できる)
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-a2-supplement-b
+  description: EVPN fabric built from NetBox core + custom fields / tags
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - {id: east-spine-01, role: spine,  implementation: physical, device_type: cumulus_linux, labels: {site: east, tenant: tenant-a}}
+    - {id: east-leaf-01,  role: leaf,   implementation: physical, device_type: cumulus_linux, labels: {site: east, tenant: tenant-a}}
+    - {id: east-leaf-02,  role: leaf,   implementation: physical, device_type: cumulus_linux, labels: {site: east, tenant: tenant-a}}
+    - {id: east-srv-01,   role: server, implementation: physical, device_type: linux,         labels: {site: east, tenant: tenant-a}}
+
+  interfaces:
+    - {id: east-spine-01-swp1, node: east-spine-01, name: swp1}
+    - {id: east-spine-01-swp2, node: east-spine-01, name: swp2}
+    - {id: east-leaf-01-swp51, node: east-leaf-01, name: swp51}
+    - {id: east-leaf-01-swp49, node: east-leaf-01, name: swp49}
+    - {id: east-leaf-01-swp1,  node: east-leaf-01, name: swp1}
+    - {id: east-leaf-02-swp51, node: east-leaf-02, name: swp51}
+    - {id: east-leaf-02-swp49, node: east-leaf-02, name: swp49}
+    - {id: east-leaf-02-swp1,  node: east-leaf-02, name: swp1}
+    - {id: east-srv-01-ens1, node: east-srv-01, name: ens1}
+    - {id: east-srv-01-ens2, node: east-srv-01, name: ens2}
+
+  links:
+    - {id: link-east-spine-01-leaf-01, endpoints: [east-spine-01-swp1, east-leaf-01-swp51], link_speed: 25G, link_role: underlay}
+    - {id: link-east-spine-01-leaf-02, endpoints: [east-spine-01-swp2, east-leaf-02-swp51], link_speed: 25G, link_role: underlay}
+    - {id: link-east-leaf-01-leaf-02,  endpoints: [east-leaf-01-swp49, east-leaf-02-swp49], link_speed: 25G, link_role: peer-link}
+    - {id: link-east-leaf-01-srv-01,   endpoints: [east-leaf-01-swp1,  east-srv-01-ens1],   link_speed: 25G}
+    - {id: link-east-leaf-02-srv-01,   endpoints: [east-leaf-02-swp1,  east-srv-01-ens2],   link_speed: 25G}
+
+  lags:
+    - {id: lag-east-leaf-01-bond1, node: east-leaf-01, name: bond1, members: [east-leaf-01-swp1]}
+    - {id: lag-east-leaf-02-bond1, node: east-leaf-02, name: bond1, members: [east-leaf-02-swp1]}
+
+  # ピアリンクは普通のリンクで (ADR-0023)。両側で peerlink の LAG を組んでいるなら lags に書くが、
+  # NetBox にその情報 (lag メンバー) がない構成なので単純な L1 リンクのままにした
+
+  ethernet_segments:
+    # `tag: mlndl:es:server-01` を付けた LAG を集めた
+    - {id: es-server-01, members: [{lag: lag-east-leaf-01-bond1}, {lag: lag-east-leaf-02-bond1}]}
+
+layer2:
+  vlans:
+    # access_port を ES に 1 行で書き直した
+    - {id: vlan-100, vlan_id: 100, name: app,  access_ports: [{ethernet_segment: es-server-01}]}
+    - {id: vlan-200, vlan_id: 200, name: db}
+    - {id: vlan-3001, vlan_id: 3001, name: transit-tenant-a, description: "L3VNI 50001 transit (no host ports)"}
+
+  vteps:
+    # cf_mlndl_vtep_source の付いた L3 IF を sources、cf_mlndl_vtep_address をアドレスに
+    - {id: vtep-east-leaf-01-02, sources: [east-leaf-01-lo, east-leaf-02-lo], address: 10.0.100.1/32}
+
+  vxlans:
+    - {id: vni-10100, type: l2vni, vni: 10100, vlans: [vlan-100], vteps: [vtep-east-leaf-01-02],
+       description: "from NetBox L2VPN identifier 10100"}
+    - {id: vni-50001, type: l3vni, vni: 50001, vrf: vrf-tenant-a, irb_mode: symmetric}
+
+layer3:
+  vrfs:
+    - {id: vrf-default}
+    - {id: vrf-tenant-a, rd: "65001:100", l3vni: vni-50001,
+       route_targets: {import: ["65001:100"], export: ["65001:100"]}}
+
+  interfaces:
+    - {id: east-spine-01-lo, node: east-spine-01, name: lo, ip: 10.0.0.1/32}
+    - {id: east-leaf-01-lo,  node: east-leaf-01,  name: lo, ip: 10.0.0.11/32}
+    - {id: east-leaf-02-lo,  node: east-leaf-02,  name: lo, ip: 10.0.0.12/32}
+
+    - {id: east-spine-01-swp1-l3, node: east-spine-01, name: swp1, ip: 10.1.0.0/31, attaches_to: {interface: east-spine-01-swp1}}
+    - {id: east-spine-01-swp2-l3, node: east-spine-01, name: swp2, ip: 10.1.0.2/31, attaches_to: {interface: east-spine-01-swp2}}
+    - {id: east-leaf-01-swp51-l3, node: east-leaf-01,  name: swp51, ip: 10.1.0.1/31, attaches_to: {interface: east-leaf-01-swp51}}
+    - {id: east-leaf-02-swp51-l3, node: east-leaf-02,  name: swp51, ip: 10.1.0.3/31, attaches_to: {interface: east-leaf-02-swp51}}
+
+    # SVI は cf_mlndl_svi_vlan + cf_mlndl_anycast_gw から
+    - {id: east-leaf-01-vlan100, node: east-leaf-01, name: vlan100,
+       attaches_to: {vlan: vlan-100}, ip: 172.16.100.1/24, vrf: vrf-tenant-a,
+       gateway_redundancy: [{mode: anycast_gateway}]}
+    - {id: east-leaf-02-vlan100, node: east-leaf-02, name: vlan100,
+       attaches_to: {vlan: vlan-100}, ip: 172.16.100.1/24, vrf: vrf-tenant-a,
+       gateway_redundancy: [{mode: anycast_gateway}]}
+
+    # L3VNI 用 transit SVI (ip なし、ip forward)
+    - {id: east-leaf-01-vlan3001, node: east-leaf-01, name: vlan3001, attaches_to: {vlan: vlan-3001}, vrf: vrf-tenant-a}
+    - {id: east-leaf-02-vlan3001, node: east-leaf-02, name: vlan3001, attaches_to: {vlan: vlan-3001}, vrf: vrf-tenant-a}
+
+# control_plane の BGP セッションは NetBox のコアにない (p0-model-map §1 の 7)。
+# プラグイン (netbox-bgp / DanSheps/netbox-routing) で持つ想定。この見本では省略

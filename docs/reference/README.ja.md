@@ -105,7 +105,7 @@ control_plane: {...}    # 制御プレーン: BGP・OSPF・IS-IS・BFD・セッ�
 | 書く場所 | 書けるキー | 意味 |
 |---|---|---|
 | `layer1.nodes` | `node` (文字列で `attaches_to: esxi-01` とも書ける) | この VM・コンテナはこのホストの上で動く |
-| `layer1.interfaces` | `node` / `interface` | (仮想の IF が) この機器・IF の上にある |
+| `layer1.interfaces` | `node` / `interface` | この L1 IF は別の L1 IF の上で実現される (vSwitch のアップリンクが vmnic に、SR-IOV の VF が PF に載る。[layer1.md](layer1.ja.md#仮想のスイッチ-vswitch)) |
 | `layer2.subinterfaces` | `interface` / `lag` | このサブ IF はこの L1 IF・LAG の上にある (必須) |
 | `layer3.interfaces` | `interface` / `lag` / `vlan` / `subinterface` | この L3 IF はこの L1 IF・LAG・VLAN (SVI)・サブ IF の上にある |
 

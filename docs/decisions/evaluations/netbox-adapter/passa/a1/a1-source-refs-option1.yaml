@@ -1,0 +1,75 @@
+# a1 源泉参照 — 案 1: 各エントリに `source_refs` を付ける
+#
+# 目的: 1 対 N 変換 (1 Interface → L1 IF + L3 IF) の情報を失わずに書けるか確かめる (A6)
+#
+# ADR-0027: `meta` は未知のキーを受け付ける。エンティティ側の `source_refs` は言語の変更が要る (ADR で決める)。
+# 今のスキーマに入れても valid にならない点に注意。この見本は Pass A の案の 1 つを紙に書いたもの
+#
+# 想定: **現時点では error** (スキーマが受け付けないキー)。Pass A で言語に足すかを決める議論の入力
+#
+# 書き方:
+#   source_refs:
+#     - system: netbox
+#       url: https://nb.example.com/api/dcim/devices/1/
+#       type: dcim.device       # NetBox のモデルの「アプリ.モデル」(ContentType の `model` に合わせる)
+#       pk: 1
+#       version: "4.7.6"
+#
+# 利点: どのエントリがどの NetBox の PK から来たかが、そのエントリを見るだけで分かる。VC の 1 対 N や、
+# 1 つの Interface から L1 IF + L3 IF が作られる 1 対 N も、両方が同じ PK を指せる (下の `east-core-01-ge-0-0-0`
+# と `-l3`、VC の 2 メンバーが同じノードを指す形)
+#
+# 欠点: 冗長に見える。YAML が長くなる。全エントリに付けるなら、エクスポーターが並び順を決めないと冪等性 (A8) が
+# 崩れる (map の順序など)
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-a1-source-refs-option1
+  description: a1 の源泉参照の案 1 (エントリ側)
+  network_types: [l1-physical]
+  source:
+    system: netbox
+    url: https://nb.example.com/
+    version: "4.7.6"
+    exported_at: "2026-12-09T12:00:00Z"
+
+layer1:
+  nodes:
+    # VC は 2 つの Device (PK 3 と 4) から 1 つのノードに畳んだ (1 対 N)
+    - id: east-acc-01
+      name: east-acc-01
+      role: access
+      implementation: physical
+      source_refs:
+        - {type: dcim.virtualchassis, pk: 1}
+        - {type: dcim.device, pk: 3, note: "master, vc_position 0"}
+        - {type: dcim.device, pk: 4, note: "member,  vc_position 1"}
+
+    # 普通の Device はそのまま 1 対 1
+    - id: east-core-01
+      name: east-core-01
+      role: core
+      implementation: physical
+      device_type: juniper_junos
+      source_refs:
+        - {type: dcim.device, pk: 1}
+
+  interfaces:
+    # 1 つの Interface (PK 101) から L1 IF と、下の L3 IF の 2 つを作った (1 対 N)。両方が同じ PK を指す
+    - id: east-core-01-ge-0-0-0
+      node: east-core-01
+      name: ge-0/0/0
+      source_refs:
+        - {type: dcim.interface, pk: 101}
+
+layer3:
+  interfaces:
+    - id: east-core-01-ge-0-0-0-l3
+      node: east-core-01
+      name: ge-0/0/0
+      ip: 192.0.2.1/31
+      attaches_to: {interface: east-core-01-ge-0-0-0}
+      source_refs:
+        - {type: dcim.interface, pk: 101, note: "L1 IF と同じ Interface から作った"}
+        - {type: ipam.ipaddress, pk: 1003}

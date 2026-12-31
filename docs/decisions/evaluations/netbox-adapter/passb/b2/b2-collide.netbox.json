@@ -1,0 +1,41 @@
+{
+  "_comment": [
+    "b2-collide — VC メンバー 2 台でちょうど同じ IF 名を持つ機器 (管理 IF: mgmt0 / Mgmt0)。",
+    "VC を 1 ノードに畳むと (node, name) が重複する。S6-2 の規約で <name>-fpc<vc_position> に改名する",
+    "",
+    "Juniper の me0 (Management Ethernet 0) は実機の中で em0 の別名だったりするが、",
+    "ここは名前の衝突を見るため、両方のメンバーで mgmt0 を書いた架空のデータ"
+  ],
+
+  "sites": [{"id": 1, "name": "East Access", "slug": "east-acc"}],
+
+  "device_roles": [{"id": 1, "slug": "access"}],
+  "platforms":    [{"id": 1, "name": "Juniper Junos", "slug": "juniper-junos"}],
+
+  "virtual_chassis": [
+    {"id": 1, "name": "acc-02", "domain": "acc-02", "master": 2}
+  ],
+
+  "devices": [
+    {"id": 2, "name": "acc-02-sw1", "role": 1, "site": 1, "platform": 1,
+     "virtual_chassis": 1, "vc_position": 0, "vc_priority": 128},
+    {"id": 3, "name": "acc-02-sw2", "role": 1, "site": 1, "platform": 1,
+     "virtual_chassis": 1, "vc_position": 1, "vc_priority": 1}
+  ],
+
+  "interfaces": [
+    {"id": 101, "device": 2, "name": "mgmt0", "type": "virtual", "mgmt_only": true},
+    {"id": 102, "device": 2, "name": "Mgmt0", "type": "virtual", "mgmt_only": true,
+     "_note": "大文字小文字が違うだけの別 IF。NetBox では別の PK だが、mlndl の name は str 比較 (大小区別あり) で別名"},
+    {"id": 103, "device": 2, "name": "ge-0/0/0", "type": "1000base-t"},
+
+    {"id": 201, "device": 3, "name": "mgmt0", "type": "virtual", "mgmt_only": true},
+    {"id": 202, "device": 3, "name": "Mgmt0", "type": "virtual", "mgmt_only": true},
+    {"id": 203, "device": 3, "name": "ge-1/0/0", "type": "1000base-t"}
+  ],
+
+  "ip_addresses": [
+    {"id": 1001, "address": "192.0.2.11/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 101},
+    {"id": 1002, "address": "192.0.2.12/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 201}
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "_comment": [
+    "p3-a — L2VPN の identifier が範囲の中で重複",
+    "",
+    "NetBox 側: 2 つの L2VPN が同じ identifier 10100 を持つ (Pass B §2 の決定 10)。",
+    "mlndl の VNI のユニーク性 (validator) の error より先に、原因を NetBox 側で示して止める。",
+    "",
+    "想定: fatal。p3-a.yaml は出ない。報告だけ p3-a.report.yaml"
+  ],
+
+  "sites": [{"id": 1, "name": "East DC", "slug": "east-dc"}],
+
+  "device_roles": [{"id": 1, "slug": "leaf"}],
+  "platforms":    [{"id": 1, "slug": "arista-eos"}],
+
+  "devices": [
+    {"id": 1, "name": "east-leaf-01", "role": 1, "site": 1, "platform": 1}
+  ],
+
+  "vlans": [
+    {"id": 10, "vid": 100, "name": "app",    "site": 1},
+    {"id": 11, "vid": 200, "name": "db",     "site": 1}
+  ],
+
+  "interfaces": [
+    {"id": 101, "device": 1, "name": "Ethernet1", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "mode": "access", "untagged_vlan": 10},
+    {"id": 102, "device": 1, "name": "Ethernet2", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "mode": "access", "untagged_vlan": 11}
+  ],
+
+  "l2vpns": [
+    {"id": 1, "name": "l2vni-10100-tenant-a", "identifier": 10100, "type": "vxlan-evpn"},
+    {"id": 2, "name": "l2vni-10100-tenant-b", "identifier": 10100, "type": "vxlan-evpn",
+     "_note": "identifier 10100 が重複 (NetBox は L2VPN.identifier に一意制約を持たない)"}
+  ],
+
+  "l2vpn_terminations": [
+    {"id": 1, "l2vpn": 1, "assigned_object_type": "ipam.vlan", "assigned_object_id": 10},
+    {"id": 2, "l2vpn": 2, "assigned_object_type": "ipam.vlan", "assigned_object_id": 11}
+  ]
+}

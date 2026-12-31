@@ -1,0 +1,25 @@
+# p3-b.report.yaml — 補足が旧 id を指して決まらないので止めた報告
+
+schema: mlndl-netbox-report/1
+
+items:
+  - severity: fatal
+    code: supplement.unknown-id
+    source: {supplement: svi_bindings, target: {model: dcim.interface, pk: 101}, field: vlan}
+    target: null
+    message: >
+      svi_bindings の vlan 参照 "vlan-100" が mlndl 側に存在しない。
+      vid 100 に VLAN Group の衝突があり、id は vlan-100-prod / vlan-100-dmz に分かれた。
+      meta.netbox.source_refs を見て、補足の vlan: を vlan-100-prod か vlan-100-dmz に直してから
+      再実行する
+
+  - severity: transformed
+    code: vlan.id-suffixed
+    source: {model: ipam.vlan, pk: 10}
+    target: {entity: layer2.vlan, id: vlan-100-prod}
+    message: "候補 1: vid 100 + Group prod → id vlan-100-prod"
+  - severity: transformed
+    code: vlan.id-suffixed
+    source: {model: ipam.vlan, pk: 11}
+    target: {entity: layer2.vlan, id: vlan-100-dmz}
+    message: "候補 2: vid 100 + Group dmz → id vlan-100-dmz"

@@ -1,0 +1,17 @@
+schema: mlndl-netbox-report/1
+summary:
+  fatal: 0
+  dropped: 0
+  out_of_scope: 0
+  transformed: 1
+  inferred: 0
+items:
+- severity: transformed
+  code: device.name-from-supplement
+  source:
+    model: dcim.device
+    pk: 106
+  target:
+    entity: layer1.nodes
+    id: app-server-1
+  message: NetBox で名前のない Device 106 に、補足の名前 'app-server-1' を与えました。NetBox にも同じ名前を付けると、補足から外せます (ADR-0031 D7)

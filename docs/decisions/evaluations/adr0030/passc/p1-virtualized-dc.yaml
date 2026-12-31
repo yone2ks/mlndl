@@ -1,0 +1,255 @@
+ndl_version: "1.0"
+
+# ADR-0030 Pass C p1: 仮想化 DC の見本 (vSphere + MLAG + border)
+#
+# 何を確かめるか:
+#   - vSwitch を L1 の機器として書く (role: vswitch, attaches_to: <ホスト>) ADR-0030 D2
+#   - vDS の LACP の LAG を vSwitch の LAG として書き、アップリンクは {interface: <vmnic>} で載せる (D3)
+#   - VM の vNIC とホストの vmk は、vSwitch のポートに「仮想の線」(link_speed なし) で結ぶ
+#   - VLAN のポートは vSwitch のポート (ホスト内) と、ToR 側の ethernet_segment だけ。vNIC は書かない
+#   - 層をまたぐ単一障害点 (esxi-01 障害 = vfw-01 / vfw-02 の 2 台同時ダウン) が構文から読める
+#
+# 期待する結果:
+#   - 今の mlndl の validator で valid、warning も出ない
+#   - ADR-0030 の新しい検査 (1)〜(5) にも適合する
+#   - のちに tests/fixtures/valid_virtualized_dc.yaml を置き換える候補
+#
+# 構成:
+#   物理: tor1 / tor2 (MLAG) ・ border1 ・ esxi-01 / 02 / 03
+#   論理: vsw-esxi-{01,02,03}-dvs0 (vDS のインスタンス、各ホストに 1 つ)
+#   VM:   vfw-01 / vfw-02 (VRRP の組、同じ esxi-01 上の単一障害点)、app-01 (esxi-02) / app-02 (esxi-03)
+#   VLAN: 10 (mgmt / vmk) ・ 100 (FW の外側、ToR で VRRP) ・ 110 (FW の内側 + アプリ、FW が VRRP)
+
+meta:
+  name: virtualized-dc-pc
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    # ── 物理 ─────────────────────────────────────────────────────────────
+    - { id: tor1, name: ToR-1, role: leaf, implementation: physical, device_type: cumulus_linux }
+    - { id: tor2, name: ToR-2, role: leaf, implementation: physical, device_type: cumulus_linux }
+    - { id: border1, name: Border-1, role: border, implementation: physical, device_type: juniper_mx }
+    - { id: esxi-01, name: ESXi-01, role: hypervisor, implementation: physical, device_type: vmware_esxi }
+    - { id: esxi-02, name: ESXi-02, role: hypervisor, implementation: physical, device_type: vmware_esxi }
+    - { id: esxi-03, name: ESXi-03, role: hypervisor, implementation: physical, device_type: vmware_esxi }
+
+    # ── vSwitch (ホスト上の vDS のインスタンス。implementation と device_type は書かない。ADR-0030 D2) ──
+    - { id: vsw-esxi-01-dvs0, name: dvs0, role: vswitch, attaches_to: esxi-01 }
+    - { id: vsw-esxi-02-dvs0, name: dvs0, role: vswitch, attaches_to: esxi-02 }
+    - { id: vsw-esxi-03-dvs0, name: dvs0, role: vswitch, attaches_to: esxi-03 }
+
+    # ── VM (VRRP の組はどちらも esxi-01。ホスト障害の単一障害点を構文で読めるように) ──
+    - { id: vfw-01, name: vFW-01, role: firewall, implementation: vm, device_type: fortigate_vm, attaches_to: esxi-01 }
+    - { id: vfw-02, name: vFW-02, role: firewall, implementation: vm, device_type: fortigate_vm, attaches_to: esxi-01 }
+    - { id: app-01, name: App-01, role: server, implementation: vm, device_type: linux, attaches_to: esxi-02 }
+    - { id: app-02, name: App-02, role: server, implementation: vm, device_type: linux, attaches_to: esxi-03 }
+
+  interfaces:
+    # ── ToR ──────────────────────────────────────────────────────────────
+    - { id: tor1-swp1, node: tor1, name: swp1 }        # → esxi-01-vmnic0
+    - { id: tor1-swp2, node: tor1, name: swp2 }        # → esxi-02-vmnic0
+    - { id: tor1-swp3, node: tor1, name: swp3 }        # → esxi-03-vmnic0
+    - { id: tor1-swp49, node: tor1, name: swp49 }      # peerlink
+    - { id: tor1-swp51, node: tor1, name: swp51 }      # → border1
+    - { id: tor2-swp1, node: tor2, name: swp1 }
+    - { id: tor2-swp2, node: tor2, name: swp2 }
+    - { id: tor2-swp3, node: tor2, name: swp3 }
+    - { id: tor2-swp49, node: tor2, name: swp49 }
+    - { id: tor2-swp51, node: tor2, name: swp51 }      # → border1
+
+    # ── border ───────────────────────────────────────────────────────────
+    - { id: border1-ge-0-0-1, node: border1, name: ge-0/0/1 }   # → tor1
+    - { id: border1-ge-0-0-2, node: border1, name: ge-0/0/2 }   # → tor2
+
+    # ── ESXi の物理 NIC (vmnic。vSwitch のアップリンクの基盤) ──
+    - { id: esxi-01-vmnic0, node: esxi-01, name: vmnic0 }
+    - { id: esxi-01-vmnic1, node: esxi-01, name: vmnic1 }
+    - { id: esxi-02-vmnic0, node: esxi-02, name: vmnic0 }
+    - { id: esxi-02-vmnic1, node: esxi-02, name: vmnic1 }
+    - { id: esxi-03-vmnic0, node: esxi-03, name: vmnic0 }
+    - { id: esxi-03-vmnic1, node: esxi-03, name: vmnic1 }
+
+    # ── ESXi の vmk0 (管理)。ホストの L1 IF。vSwitch のポートと仮想の線で結ぶ ──
+    - { id: esxi-01-vmk0, node: esxi-01, name: vmk0 }
+    - { id: esxi-02-vmk0, node: esxi-02, name: vmk0 }
+    - { id: esxi-03-vmk0, node: esxi-03, name: vmk0 }
+
+    # ── vSwitch のアップリンク (vmnic の上に載る。ADR-0030 D3) ──
+    - { id: vsw-esxi-01-dvs0-uplink0, node: vsw-esxi-01-dvs0, name: uplink0, attaches_to: {interface: esxi-01-vmnic0} }
+    - { id: vsw-esxi-01-dvs0-uplink1, node: vsw-esxi-01-dvs0, name: uplink1, attaches_to: {interface: esxi-01-vmnic1} }
+    - { id: vsw-esxi-02-dvs0-uplink0, node: vsw-esxi-02-dvs0, name: uplink0, attaches_to: {interface: esxi-02-vmnic0} }
+    - { id: vsw-esxi-02-dvs0-uplink1, node: vsw-esxi-02-dvs0, name: uplink1, attaches_to: {interface: esxi-02-vmnic1} }
+    - { id: vsw-esxi-03-dvs0-uplink0, node: vsw-esxi-03-dvs0, name: uplink0, attaches_to: {interface: esxi-03-vmnic0} }
+    - { id: vsw-esxi-03-dvs0-uplink1, node: vsw-esxi-03-dvs0, name: uplink1, attaches_to: {interface: esxi-03-vmnic1} }
+
+    # ── vSwitch のポート (vmk / VM の vNIC を受ける側) ──
+    - { id: vsw-esxi-01-dvs0-vmk0, node: vsw-esxi-01-dvs0, name: vmk0 }
+    - { id: vsw-esxi-01-dvs0-vfw-01-p1, node: vsw-esxi-01-dvs0, name: vfw-01.port1 }
+    - { id: vsw-esxi-01-dvs0-vfw-01-p2, node: vsw-esxi-01-dvs0, name: vfw-01.port2 }
+    - { id: vsw-esxi-01-dvs0-vfw-02-p1, node: vsw-esxi-01-dvs0, name: vfw-02.port1 }
+    - { id: vsw-esxi-01-dvs0-vfw-02-p2, node: vsw-esxi-01-dvs0, name: vfw-02.port2 }
+    - { id: vsw-esxi-02-dvs0-vmk0, node: vsw-esxi-02-dvs0, name: vmk0 }
+    - { id: vsw-esxi-02-dvs0-app-01, node: vsw-esxi-02-dvs0, name: app-01.eth0 }
+    - { id: vsw-esxi-03-dvs0-vmk0, node: vsw-esxi-03-dvs0, name: vmk0 }
+    - { id: vsw-esxi-03-dvs0-app-02, node: vsw-esxi-03-dvs0, name: app-02.eth0 }
+
+    # ── VM の vNIC (L1 リンクで vSwitch のポートと結ぶ) ──
+    - { id: vfw-01-port1, node: vfw-01, name: port1 }
+    - { id: vfw-01-port2, node: vfw-01, name: port2 }
+    - { id: vfw-02-port1, node: vfw-02, name: port1 }
+    - { id: vfw-02-port2, node: vfw-02, name: port2 }
+    - { id: app-01-eth0, node: app-01, name: eth0 }
+    - { id: app-02-eth0, node: app-02, name: eth0 }
+
+  links:
+    # ── 物理ケーブル ──
+    - { id: link-tor1-tor2, endpoints: [tor1-swp49, tor2-swp49], link_speed: 100G, link_role: peer-link }
+    - { id: link-tor1-esxi-01, endpoints: [tor1-swp1, esxi-01-vmnic0], link_speed: 25G, link_role: access }
+    - { id: link-tor2-esxi-01, endpoints: [tor2-swp1, esxi-01-vmnic1], link_speed: 25G, link_role: access }
+    - { id: link-tor1-esxi-02, endpoints: [tor1-swp2, esxi-02-vmnic0], link_speed: 25G, link_role: access }
+    - { id: link-tor2-esxi-02, endpoints: [tor2-swp2, esxi-02-vmnic1], link_speed: 25G, link_role: access }
+    - { id: link-tor1-esxi-03, endpoints: [tor1-swp3, esxi-03-vmnic0], link_speed: 25G, link_role: access }
+    - { id: link-tor2-esxi-03, endpoints: [tor2-swp3, esxi-03-vmnic1], link_speed: 25G, link_role: access }
+    - { id: link-tor1-border1, endpoints: [tor1-swp51, border1-ge-0-0-1], link_speed: 10G, link_role: uplink }
+    - { id: link-tor2-border1, endpoints: [tor2-swp51, border1-ge-0-0-2], link_speed: 10G, link_role: uplink }
+    # ── 仮想の線 (link_speed を書かない。ADR-0030 前提) ──
+    - { id: link-esxi-01-vmk0, endpoints: [esxi-01-vmk0, vsw-esxi-01-dvs0-vmk0] }
+    - { id: link-esxi-02-vmk0, endpoints: [esxi-02-vmk0, vsw-esxi-02-dvs0-vmk0] }
+    - { id: link-esxi-03-vmk0, endpoints: [esxi-03-vmk0, vsw-esxi-03-dvs0-vmk0] }
+    - { id: link-vfw-01-p1, endpoints: [vfw-01-port1, vsw-esxi-01-dvs0-vfw-01-p1] }
+    - { id: link-vfw-01-p2, endpoints: [vfw-01-port2, vsw-esxi-01-dvs0-vfw-01-p2] }
+    - { id: link-vfw-02-p1, endpoints: [vfw-02-port1, vsw-esxi-01-dvs0-vfw-02-p1] }
+    - { id: link-vfw-02-p2, endpoints: [vfw-02-port2, vsw-esxi-01-dvs0-vfw-02-p2] }
+    - { id: link-app-01, endpoints: [app-01-eth0, vsw-esxi-02-dvs0-app-01] }
+    - { id: link-app-02, endpoints: [app-02-eth0, vsw-esxi-03-dvs0-app-02] }
+
+  lags:
+    # ── ToR の peerlink と、ToR 側のホスト向け LAG (機器ごと。ADR-0023 D1) ──
+    - { id: lag-tor1-peerlink, node: tor1, name: peerlink, members: [tor1-swp49], lacp: {mode: active} }
+    - { id: lag-tor2-peerlink, node: tor2, name: peerlink, members: [tor2-swp49], lacp: {mode: active} }
+    - { id: lag-tor1-esxi-01, node: tor1, name: bond1, members: [tor1-swp1], lacp: {mode: active} }
+    - { id: lag-tor2-esxi-01, node: tor2, name: bond1, members: [tor2-swp1], lacp: {mode: active} }
+    - { id: lag-tor1-esxi-02, node: tor1, name: bond2, members: [tor1-swp2], lacp: {mode: active} }
+    - { id: lag-tor2-esxi-02, node: tor2, name: bond2, members: [tor2-swp2], lacp: {mode: active} }
+    - { id: lag-tor1-esxi-03, node: tor1, name: bond3, members: [tor1-swp3], lacp: {mode: active} }
+    - { id: lag-tor2-esxi-03, node: tor2, name: bond3, members: [tor2-swp3], lacp: {mode: active} }
+    # ── vSwitch 側の LAG (vDS の LACP。ADR-0030 D3) ──
+    - { id: lag-vsw-esxi-01-uplink, node: vsw-esxi-01-dvs0, name: lag1,
+        members: [vsw-esxi-01-dvs0-uplink0, vsw-esxi-01-dvs0-uplink1], lacp: {mode: active} }
+    - { id: lag-vsw-esxi-02-uplink, node: vsw-esxi-02-dvs0, name: lag1,
+        members: [vsw-esxi-02-dvs0-uplink0, vsw-esxi-02-dvs0-uplink1], lacp: {mode: active} }
+    - { id: lag-vsw-esxi-03-uplink, node: vsw-esxi-03-dvs0, name: lag1,
+        members: [vsw-esxi-03-dvs0-uplink0, vsw-esxi-03-dvs0-uplink1], lacp: {mode: active} }
+
+  ethernet_segments:
+    # ── MLAG。ToR 側の LAG を束ねる (ADR-0023 D2) ──
+    - { id: es-esxi-01, members: [{lag: lag-tor1-esxi-01}, {lag: lag-tor2-esxi-01}] }
+    - { id: es-esxi-02, members: [{lag: lag-tor1-esxi-02}, {lag: lag-tor2-esxi-02}] }
+    - { id: es-esxi-03, members: [{lag: lag-tor1-esxi-03}, {lag: lag-tor2-esxi-03}] }
+
+layer2:
+  vlans:
+    # どのホストの vSwitch にも 3 VLAN をそろえる (vMotion で VM がどこへ移っても届くように)
+    - id: vlan-10          # 管理 (vmk0)
+      vlan_id: 10
+      trunk_ports:
+        - {ethernet_segment: es-esxi-01}
+        - {ethernet_segment: es-esxi-02}
+        - {ethernet_segment: es-esxi-03}
+        - {lag: lag-vsw-esxi-01-uplink}
+        - {lag: lag-vsw-esxi-02-uplink}
+        - {lag: lag-vsw-esxi-03-uplink}
+      access_ports:
+        - {interface: vsw-esxi-01-dvs0-vmk0}
+        - {interface: vsw-esxi-02-dvs0-vmk0}
+        - {interface: vsw-esxi-03-dvs0-vmk0}
+    - id: vlan-100         # FW の外側。ToR が VRRP でゲートウェイ
+      vlan_id: 100
+      trunk_ports:
+        - {ethernet_segment: es-esxi-01}
+        - {ethernet_segment: es-esxi-02}
+        - {ethernet_segment: es-esxi-03}
+        - {lag: lag-vsw-esxi-01-uplink}
+        - {lag: lag-vsw-esxi-02-uplink}
+        - {lag: lag-vsw-esxi-03-uplink}
+      access_ports:
+        - {interface: vsw-esxi-01-dvs0-vfw-01-p1}
+        - {interface: vsw-esxi-01-dvs0-vfw-02-p1}
+    - id: vlan-110         # FW の内側 + アプリ。ゲートウェイは FW の VRRP
+      vlan_id: 110
+      trunk_ports:
+        - {ethernet_segment: es-esxi-01}
+        - {ethernet_segment: es-esxi-02}
+        - {ethernet_segment: es-esxi-03}
+        - {lag: lag-vsw-esxi-01-uplink}
+        - {lag: lag-vsw-esxi-02-uplink}
+        - {lag: lag-vsw-esxi-03-uplink}
+      access_ports:
+        - {interface: vsw-esxi-01-dvs0-vfw-01-p2}
+        - {interface: vsw-esxi-01-dvs0-vfw-02-p2}
+        - {interface: vsw-esxi-02-dvs0-app-01}
+        - {interface: vsw-esxi-03-dvs0-app-02}
+
+layer3:
+  interfaces:
+    # ── ToR の SVI (vlan-10 は anycast、vlan-100 は VRRP) ──
+    - { id: tor1-vlan10, node: tor1, name: vlan10, attaches_to: {vlan: vlan-10},
+        ip: 10.10.0.1/24, gateway_redundancy: [{mode: anycast_gateway}] }
+    - { id: tor2-vlan10, node: tor2, name: vlan10, attaches_to: {vlan: vlan-10},
+        ip: 10.10.0.1/24, gateway_redundancy: [{mode: anycast_gateway}] }
+    - { id: tor1-vlan100, node: tor1, name: vlan100, attaches_to: {vlan: vlan-100},
+        ip: 10.100.0.2/29,
+        gateway_redundancy: [{mode: vrrp, group_id: 100, vip: 10.100.0.1, priority: 110}] }
+    - { id: tor2-vlan100, node: tor2, name: vlan100, attaches_to: {vlan: vlan-100},
+        ip: 10.100.0.3/29,
+        gateway_redundancy: [{mode: vrrp, group_id: 100, vip: 10.100.0.1, priority: 100}] }
+
+    # ── tor ↔ border1 (単純な /31 の直結。eBGP) ──
+    - { id: tor1-swp51-l3, node: tor1, name: swp51, attaches_to: {interface: tor1-swp51}, ip: 10.255.1.0/31 }
+    - { id: border1-ge-0-0-1-l3, node: border1, name: ge-0/0/1,
+        attaches_to: {interface: border1-ge-0-0-1}, ip: 10.255.1.1/31 }
+    - { id: tor2-swp51-l3, node: tor2, name: swp51, attaches_to: {interface: tor2-swp51}, ip: 10.255.2.0/31 }
+    - { id: border1-ge-0-0-2-l3, node: border1, name: ge-0/0/2,
+        attaches_to: {interface: border1-ge-0-0-2}, ip: 10.255.2.1/31 }
+
+    # ── ESXi の vmk0 (管理)。ホストの L1 IF にそのまま載る (サブ IF は使わない) ──
+    - { id: esxi-01-vmk0-l3, node: esxi-01, name: vmk0, attaches_to: {interface: esxi-01-vmk0}, ip: 10.10.0.11/24 }
+    - { id: esxi-02-vmk0-l3, node: esxi-02, name: vmk0, attaches_to: {interface: esxi-02-vmk0}, ip: 10.10.0.12/24 }
+    - { id: esxi-03-vmk0-l3, node: esxi-03, name: vmk0, attaches_to: {interface: esxi-03-vmk0}, ip: 10.10.0.13/24 }
+
+    # ── FW の VM (VRRP の組。どちらも esxi-01 の上) ──
+    - { id: vfw-01-port1-l3, node: vfw-01, name: port1,
+        attaches_to: {interface: vfw-01-port1}, ip: 10.100.0.4/29 }
+    - { id: vfw-02-port1-l3, node: vfw-02, name: port1,
+        attaches_to: {interface: vfw-02-port1}, ip: 10.100.0.5/29 }
+    - { id: vfw-01-port2-l3, node: vfw-01, name: port2,
+        attaches_to: {interface: vfw-01-port2}, ip: 10.110.0.2/24,
+        gateway_redundancy: [{mode: vrrp, group_id: 110, vip: 10.110.0.1, priority: 110}] }
+    - { id: vfw-02-port2-l3, node: vfw-02, name: port2,
+        attaches_to: {interface: vfw-02-port2}, ip: 10.110.0.3/24,
+        gateway_redundancy: [{mode: vrrp, group_id: 110, vip: 10.110.0.1, priority: 100}] }
+
+    # ── アプリの VM ──
+    - { id: app-01-eth0-l3, node: app-01, name: eth0,
+        attaches_to: {interface: app-01-eth0}, ip: 10.110.0.11/24 }
+    - { id: app-02-eth0-l3, node: app-02, name: eth0,
+        attaches_to: {interface: app-02-eth0}, ip: 10.110.0.12/24 }
+
+control_plane:
+  bgp:
+    - id: bgp-default
+      nodes:
+        - { node: tor1, local_as: 65001 }
+        - { node: tor2, local_as: 65001 }
+        - { node: border1, local_as: 65100 }
+
+  routing_neighbors:
+    - { id: bgp-peer-tor1-border1, type: bgp,
+        from: {node: tor1, update_source: tor1-swp51-l3},
+        to:   {node: border1, update_source: border1-ge-0-0-1-l3},
+        address_families: [ipv4_unicast] }
+    - { id: bgp-peer-tor2-border1, type: bgp,
+        from: {node: tor2, update_source: tor2-swp51-l3},
+        to:   {node: border1, update_source: border1-ge-0-0-2-l3},
+        address_families: [ipv4_unicast] }

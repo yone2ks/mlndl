@@ -1,0 +1,33 @@
+{
+  "_comment": [
+    "b2-separate — VC メンバー 2 台で IF 名が衝突しない機器 (Juniper 風: ge-0/0/0 と ge-1/0/0)。",
+    "VC.name も master.name もあるので、VC.name を優先する (ADR-0032 D6)",
+    "S6 の規約の 'メンバー別の IF 名のまま衝突しない' の見本"
+  ],
+
+  "sites": [{"id": 1, "name": "East Access", "slug": "east-acc"}],
+
+  "device_roles": [{"id": 1, "slug": "access"}],
+  "platforms":    [{"id": 1, "name": "Juniper Junos", "slug": "juniper-junos"}],
+
+  "virtual_chassis": [
+    {"id": 1, "name": "acc-01", "domain": "acc-01", "master": 2,
+     "_note": "VC.name あり。master は PK 2 (vc_position 0)"}
+  ],
+
+  "devices": [
+    {"id": 2, "name": "acc-01-sw1", "role": 1, "site": 1, "platform": 1,
+     "virtual_chassis": 1, "vc_position": 0, "vc_priority": 128},
+    {"id": 3, "name": "acc-01-sw2", "role": 1, "site": 1, "platform": 1,
+     "virtual_chassis": 1, "vc_position": 1, "vc_priority": 1}
+  ],
+
+  "interfaces": [
+    {"id": 101, "device": 2, "name": "ge-0/0/0", "type": "1000base-t"},
+    {"id": 102, "device": 2, "name": "ge-0/0/1", "type": "1000base-t"},
+    {"id": 103, "device": 2, "name": "lo0",      "type": "virtual"},
+
+    {"id": 201, "device": 3, "name": "ge-1/0/0", "type": "1000base-t"},
+    {"id": 202, "device": 3, "name": "ge-1/0/1", "type": "1000base-t"}
+  ]
+}

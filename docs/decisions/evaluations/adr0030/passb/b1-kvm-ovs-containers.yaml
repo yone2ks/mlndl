@@ -1,0 +1,82 @@
+ndl_version: "1.0"
+
+# ADR-0030 Pass B b1: KVM / Linux ホスト 1 台、OVS の bridge 2 つ、VM 2 台、veth のコンテナ 1 つ、ホストの管理 IP
+#
+# 書き方 (ADR-0030 D2-D4 の案 N):
+#   - OVS の bridge (br-int / br-ext) を vSwitch と同じ形で書く。L1 ノード、role: vswitch、attaches_to: <ホスト>
+#   - 物理 NIC 2 つ (enp1s0 / enp2s0) で ToR 1 台につながる。ホスト側に LAG は組まない
+#   - ホストの管理 vNIC・VM の vNIC・コンテナの veth の片端は、どれも「ホスト上の機器の L1 IF」+ 仮想の線 + vSwitch のポート
+#   - vSwitch のアップリンクは attaches_to: {interface: <vmnic>} で物理 NIC の上に載る
+
+meta:
+  name: kvm-ovs-containers
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - { id: tor1, name: ToR-1, role: leaf, implementation: physical }
+    - { id: kvm-01, name: KVM-01, role: hypervisor, implementation: physical }
+    - { id: vsw-kvm01-br-int, name: br-int, role: vswitch, attaches_to: kvm-01 }   # OVS の bridge
+    - { id: vsw-kvm01-br-ext, name: br-ext, role: vswitch, attaches_to: kvm-01 }
+    - { id: vm-a, name: VM-A, role: server, implementation: vm, attaches_to: kvm-01 }
+    - { id: vm-b, name: VM-B, role: server, implementation: vm, attaches_to: kvm-01 }
+    - { id: ctr-c, name: CTR-C, role: server, implementation: container, attaches_to: kvm-01 }
+
+  interfaces:
+    - { id: tor1-swp1, node: tor1, name: swp1 }
+    - { id: tor1-swp2, node: tor1, name: swp2 }
+    # ホストの物理 NIC
+    - { id: kvm01-enp1s0, node: kvm-01, name: enp1s0 }
+    - { id: kvm01-enp2s0, node: kvm-01, name: enp2s0 }
+    # ホストの管理用の L1 IF (br-int の中へ線で結ぶ)
+    - { id: kvm01-mgmt0, node: kvm-01, name: mgmt0 }
+    # vSwitch (OVS bridge) のアップリンクは vmnic の上に載る
+    - { id: vsw-kvm01-br-int-up0, node: vsw-kvm01-br-int, name: uplink0, attaches_to: {interface: kvm01-enp1s0} }
+    - { id: vsw-kvm01-br-ext-up0, node: vsw-kvm01-br-ext, name: uplink0, attaches_to: {interface: kvm01-enp2s0} }
+    # vSwitch のポート (管理 / VM / コンテナの veth を受ける側)
+    - { id: vsw-kvm01-br-int-mgmt, node: vsw-kvm01-br-int, name: mgmt }
+    - { id: vsw-kvm01-br-int-vma,  node: vsw-kvm01-br-int, name: vm-a.eth0 }
+    - { id: vsw-kvm01-br-int-ctrc, node: vsw-kvm01-br-int, name: ctr-c.eth0 }         # veth の bridge 側
+    - { id: vsw-kvm01-br-ext-vmb,  node: vsw-kvm01-br-ext, name: vm-b.eth0 }
+    # VM の vNIC / コンテナの veth (ネームスペース側)
+    - { id: vm-a-eth0, node: vm-a, name: eth0 }
+    - { id: vm-b-eth0, node: vm-b, name: eth0 }
+    - { id: ctr-c-eth0, node: ctr-c, name: eth0 }
+
+  links:
+    # 物理ケーブル (ToR ↔ KVM の vmnic)
+    - { id: link-tor1-kvm01-p1, endpoints: [tor1-swp1, kvm01-enp1s0], link_speed: 10G, link_role: access }
+    - { id: link-tor1-kvm01-p2, endpoints: [tor1-swp2, kvm01-enp2s0], link_speed: 10G, link_role: access }
+    # 仮想の線 (vNIC / mgmt / veth ↔ bridge のポート)
+    - { id: link-kvm01-mgmt, endpoints: [kvm01-mgmt0, vsw-kvm01-br-int-mgmt] }
+    - { id: link-vm-a, endpoints: [vm-a-eth0, vsw-kvm01-br-int-vma] }
+    - { id: link-vm-b, endpoints: [vm-b-eth0, vsw-kvm01-br-ext-vmb] }
+    - { id: link-ctr-c, endpoints: [ctr-c-eth0, vsw-kvm01-br-int-ctrc] }
+
+layer2:
+  vlans:
+    - id: vlan-10          # 管理 VLAN: ホストの mgmt・VM-A・コンテナ
+      vlan_id: 10
+      trunk_ports:
+        - {interface: tor1-swp1}
+        - {interface: vsw-kvm01-br-int-up0}
+      access_ports:
+        - {interface: vsw-kvm01-br-int-mgmt}
+        - {interface: vsw-kvm01-br-int-vma}
+        - {interface: vsw-kvm01-br-int-ctrc}
+    - id: vlan-20          # 外部 VLAN: VM-B
+      vlan_id: 20
+      trunk_ports:
+        - {interface: tor1-swp2}
+        - {interface: vsw-kvm01-br-ext-up0}
+      access_ports:
+        - {interface: vsw-kvm01-br-ext-vmb}
+
+layer3:
+  interfaces:
+    # ホストの管理 IP (L3 IF は mgmt0 の L1 IF の上)
+    - { id: kvm01-mgmt0-l3, node: kvm-01, name: mgmt0, attaches_to: {interface: kvm01-mgmt0}, ip: 10.10.0.11/24 }
+    # VM・コンテナの IP
+    - { id: vm-a-eth0-l3, node: vm-a, name: eth0, attaches_to: {interface: vm-a-eth0}, ip: 10.10.0.21/24 }
+    - { id: vm-b-eth0-l3, node: vm-b, name: eth0, attaches_to: {interface: vm-b-eth0}, ip: 10.20.0.21/24 }
+    - { id: ctr-c-eth0-l3, node: ctr-c, name: eth0, attaches_to: {interface: ctr-c-eth0}, ip: 10.10.0.31/24 }

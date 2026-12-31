@@ -1,0 +1,113 @@
+# b6-merged — b6-netbox.yaml に b6-supplement.yaml を全置換で重ねたマージ結果
+#
+# 入力:
+#   - b6.netbox.json → b6-netbox.yaml
+#   - b6-supplement.yaml
+#
+# マージの結果:
+#   - NetBox 由来の 3 エントリ (vrf-tenant-a, east-leaf-01-vlan100, east-leaf-02-vlan100) は補足で全置換
+#   - NetBox 由来の vlan-100 も補足の access_ports で全置換 (ES + VM の vSwitch ポート)
+#   - 新規エントリ (ethernet_segments, vSwitch, VTEP, L2VNI, L3VNI) は追加
+#   - SVI 結び付き (netbox.svi_bindings) は専用形で SVI エントリの attaches_to を埋める
+#     (SVI エントリは「全置換」の方で埋まるので冗長だが、専用形は「結び付きだけ足す」用途で残る)
+#
+# ADR-0030 D6 の 5 検査:
+#   1. L1 IF は L1 リンク 1 本の端だけ — OK (vmnic は leaf への線だけ、uplink は vmnic に載るが線の端にはならない)
+#   2. 載る先は自分の機器かホストの L1 IF — OK (uplink0 は esxi の vmnic0 に載る)
+#   3. 1 つの L1 IF の上に別の機器の IF は 1 つまで — OK (vmnic0 の上は uplink0 だけ)
+#   4. ホストに載る機器の線は同じホストの中だけ — OK (vSwitch のポート → vNIC は同じホスト内)
+#   5. 別の機器の IF に載る L1 IF は線の端にならない — OK (uplink0 は線の端にならない)
+#
+# 想定: valid (すべて埋まる)
+#
+# アダプター報告:
+#   inferred:
+#     - {source: {model: ipam.ipaddress, pks: [1010, 1011]}, target: ..., code: anycast-gw-from-role, message: "S8: role: anycast + 同じ IP 2 IF → anycast_gateway"}
+#     - {source: {supplement: svi_bindings}, target: ..., code: svi-bind-from-supplement, message: "SVI binding を補足から埋めた"}
+#   out_of_scope:
+#     - "port group 名、チーミング方式、MAC は書かない (ADR-0030 D7)"
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-b6-merged
+  description: Pass B b6-merged — NetBox + 補足 YAML の最終マージ結果
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - {id: east-spine-01,    role: spine,      implementation: physical, device_type: cumulus-linux, labels: {site: east}}
+    - {id: east-leaf-01,     role: leaf,       implementation: physical, device_type: cumulus-linux, labels: {site: east}}
+    - {id: east-leaf-02,     role: leaf,       implementation: physical, device_type: cumulus-linux, labels: {site: east}}
+    - {id: east-esxi-01,     role: hypervisor, implementation: physical, device_type: vmware-esxi,   labels: {site: east, cluster: ClusterEast}}
+    - {id: vsw-east-esxi-01, role: vswitch,    attaches_to: east-esxi-01}
+    - {id: vm-app-01,        role: server,     implementation: vm,       attaches_to: east-esxi-01,  labels: {cluster: ClusterEast}}
+
+  interfaces:
+    - {id: east-spine-01-swp1,       node: east-spine-01, name: swp1}
+    - {id: east-spine-01-swp2,       node: east-spine-01, name: swp2}
+
+    - {id: east-leaf-01-swp51,       node: east-leaf-01,  name: swp51}
+    - {id: east-leaf-01-swp49,       node: east-leaf-01,  name: swp49}
+    - {id: east-leaf-01-swp1,        node: east-leaf-01,  name: swp1}
+
+    - {id: east-leaf-02-swp51,       node: east-leaf-02,  name: swp51}
+    - {id: east-leaf-02-swp49,       node: east-leaf-02,  name: swp49}
+    - {id: east-leaf-02-swp1,        node: east-leaf-02,  name: swp1}
+
+    - {id: east-esxi-01-vmnic0,      node: east-esxi-01,       name: vmnic0}
+    - {id: east-esxi-01-vmnic1,      node: east-esxi-01,       name: vmnic1}
+
+    - {id: vsw-east-esxi-01-uplink0, node: vsw-east-esxi-01,   name: uplink0, attaches_to: {interface: east-esxi-01-vmnic0}}
+    - {id: vsw-east-esxi-01-uplink1, node: vsw-east-esxi-01,   name: uplink1, attaches_to: {interface: east-esxi-01-vmnic1}}
+    - {id: port-vm-app-01-eth0,      node: vsw-east-esxi-01,   name: vm-app-01.eth0}
+
+    - {id: vm-app-01-eth0,           node: vm-app-01,          name: eth0}
+
+  links:
+    - {id: link-east-spine-01-leaf-01, endpoints: [east-spine-01-swp1, east-leaf-01-swp51],  link_speed: 25G}
+    - {id: link-east-spine-01-leaf-02, endpoints: [east-spine-01-swp2, east-leaf-02-swp51],  link_speed: 25G}
+    - {id: link-east-leaf-01-leaf-02,  endpoints: [east-leaf-01-swp49, east-leaf-02-swp49],  link_speed: 25G, link_role: peer-link}
+    - {id: link-east-leaf-01-esxi-01,  endpoints: [east-leaf-01-swp1,  east-esxi-01-vmnic0], link_speed: 25G}
+    - {id: link-east-leaf-02-esxi-01,  endpoints: [east-leaf-02-swp1,  east-esxi-01-vmnic1], link_speed: 25G}
+    - {id: link-vm-app-01-eth0-vsw,    endpoints: [vm-app-01-eth0,     port-vm-app-01-eth0]}
+
+  lags:
+    - {id: lag-east-leaf-01-bond1, node: east-leaf-01, name: bond1, members: [east-leaf-01-swp1]}
+    - {id: lag-east-leaf-02-bond1, node: east-leaf-02, name: bond1, members: [east-leaf-02-swp1]}
+
+  ethernet_segments:
+    - {id: es-east-esxi-01, members: [{lag: lag-east-leaf-01-bond1}, {lag: lag-east-leaf-02-bond1}]}
+
+layer2:
+  vlans:
+    - {id: vlan-100, vlan_id: 100, name: app,
+       access_ports: [{ethernet_segment: es-east-esxi-01}, {interface: port-vm-app-01-eth0}]}
+
+  vteps:
+    - {id: vtep-east-leaf-01-02,
+       sources: [east-leaf-01-lo, east-leaf-02-lo],
+       address: 10.0.100.1/32,
+       description: "anycast shared address between east-leaf-01/02"}
+
+  vxlans:
+    - {id: vni-10100, type: l2vni, vni: 10100, vlans: [vlan-100], vteps: [vtep-east-leaf-01-02]}
+    - {id: vni-50001, type: l3vni, vni: 50001, vrf: vrf-tenant-a, irb_mode: symmetric}
+
+layer3:
+  vrfs:
+    - {id: vrf-default}
+    - {id: vrf-tenant-a, rd: "65001:100", l3vni: vni-50001,
+       route_targets: {import: ["65001:100"], export: ["65001:100"]}}
+
+  interfaces:
+    - {id: east-spine-01-lo, node: east-spine-01, name: lo, ip: 10.0.0.1/32}
+    - {id: east-leaf-01-lo,  node: east-leaf-01,  name: lo, ip: 10.0.0.11/32}
+    - {id: east-leaf-02-lo,  node: east-leaf-02,  name: lo, ip: 10.0.0.12/32}
+
+    - {id: east-leaf-01-vlan100, node: east-leaf-01, name: vlan100,
+       attaches_to: {vlan: vlan-100}, ip: 172.16.100.1/24, vrf: vrf-tenant-a,
+       gateway_redundancy: [{mode: anycast_gateway}]}
+    - {id: east-leaf-02-vlan100, node: east-leaf-02, name: vlan100,
+       attaches_to: {vlan: vlan-100}, ip: 172.16.100.1/24, vrf: vrf-tenant-a,
+       gateway_redundancy: [{mode: anycast_gateway}]}

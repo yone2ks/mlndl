@@ -1,0 +1,129 @@
+{
+  "_comment": [
+    "NetBox 4.7 の REST の応答を簡略にした形。1 サイト。",
+    "`connected_endpoints` は trace() の結果 (パッチパネルを畳み込んだ両端) を置いた。",
+    "Pass A の例なので架空のデータ。実在の会社・回線 ID は入れていない。"
+  ],
+
+  "sites": [
+    {"id": 1, "name": "East DC", "slug": "east-dc", "tenant": null}
+  ],
+
+  "tenants": [
+    {"id": 1, "name": "Tenant A", "slug": "tenant-a"}
+  ],
+
+  "device_roles": [
+    {"id": 1, "name": "Core",   "slug": "core"},
+    {"id": 2, "name": "Access", "slug": "access"},
+    {"id": 3, "name": "Server", "slug": "server"}
+  ],
+
+  "platforms": [
+    {"id": 1, "name": "Juniper Junos", "slug": "juniper-junos"},
+    {"id": 2, "name": "Linux",         "slug": "linux"}
+  ],
+
+  "device_types": [
+    {"id": 1, "slug": "mx204", "manufacturer": "Juniper"},
+    {"id": 2, "slug": "ex4300-48t", "manufacturer": "Juniper"},
+    {"id": 3, "slug": "generic-1u", "manufacturer": "Generic"}
+  ],
+
+  "virtual_chassis": [
+    {"id": 1, "name": "east-acc-01", "domain": "east-acc-01", "master": 3}
+  ],
+
+  "devices": [
+    {"id": 1, "name": "east-core-01", "role": 1, "site": 1, "platform": 1, "device_type": 1,
+     "virtual_chassis": null, "vc_position": null, "tenant": 1},
+    {"id": 2, "name": "east-core-02", "role": 1, "site": 1, "platform": 1, "device_type": 1,
+     "virtual_chassis": null, "vc_position": null, "tenant": 1},
+    {"id": 3, "name": "east-acc-01-sw1", "role": 2, "site": 1, "platform": 1, "device_type": 2,
+     "virtual_chassis": 1, "vc_position": 0, "vc_priority": 128, "tenant": 1},
+    {"id": 4, "name": "east-acc-01-sw2", "role": 2, "site": 1, "platform": 1, "device_type": 2,
+     "virtual_chassis": 1, "vc_position": 1, "vc_priority": 1, "tenant": 1},
+    {"id": 5, "name": "east-srv-01", "role": 3, "site": 1, "platform": 2, "device_type": 3,
+     "virtual_chassis": null, "tenant": 1}
+  ],
+
+  "vrfs": [
+    {"id": 1, "name": "tenant-a", "rd": "65001:1",
+     "import_targets": [{"name": "65001:100"}], "export_targets": [{"name": "65001:100"}]}
+  ],
+
+  "vlan_groups": [
+    {"id": 1, "name": "East DC core", "slug": "east-dc-core",
+     "scope_type": "dcim.site", "scope_id": 1},
+    {"id": 2, "name": "East Wi-Fi",   "slug": "east-wifi",
+     "scope_type": "dcim.site", "scope_id": 1}
+  ],
+  "vlans": [
+    {"id": 1, "vid": 10, "name": "office", "group": 1, "site": 1},
+    {"id": 2, "vid": 20, "name": "voice",  "group": 1, "site": 1},
+    {"id": 3, "vid": 30, "name": "dmz",    "group": 1, "site": 1},
+    {"id": 4, "vid": 10, "name": "wifi",   "group": 2, "site": 1,
+     "_note": "VID 10 と同じ番号。別の Group なので NetBox では valid。どこの IF にも割り当ててはいない"}
+  ],
+
+  "interfaces": [
+    {"id": 101, "device": 1, "name": "ge-0/0/0", "type": "1000base-t", "speed": 1000000,
+     "connected_endpoints": [{"device": 2, "name": "ge-0/0/0"}],
+     "_cable_path": "pp-mdf-a port 1 ↔ pp-mdf-b port 1"},
+    {"id": 102, "device": 1, "name": "xe-0/0/0", "type": "10gbase-x-sfpp", "speed": 10000000,
+     "lag": 110, "connected_endpoints": [{"device": 3, "name": "ge-0/0/1"}]},
+    {"id": 103, "device": 1, "name": "xe-0/0/1", "type": "10gbase-x-sfpp", "speed": 10000000,
+     "lag": 110, "connected_endpoints": [{"device": 3, "name": "ge-0/0/2"}]},
+    {"id": 110, "device": 1, "name": "ae0", "type": "lag",
+     "mode": "tagged", "untagged_vlan": 1, "tagged_vlans": [2, 3]},
+    {"id": 104, "device": 1, "name": "ge-0/0/3", "type": "1000base-t", "speed": 1000000, "vrf": 1,
+     "connected_endpoints": [{"type": "circuits.circuittermination", "id": 901}]},
+    {"id": 105, "device": 1, "name": "lo0", "type": "virtual"},
+
+    {"id": 201, "device": 2, "name": "ge-0/0/0", "type": "1000base-t", "speed": 1000000,
+     "connected_endpoints": [{"device": 1, "name": "ge-0/0/0"}]},
+    {"id": 202, "device": 2, "name": "ge-0/0/1", "type": "1000base-t", "speed": 1000000,
+     "connected_endpoints": [{"device": 4, "name": "ge-1/0/1"}]},
+    {"id": 203, "device": 2, "name": "lo0", "type": "virtual"},
+
+    {"id": 301, "device": 3, "name": "ge-0/0/1", "type": "1000base-t", "speed": 1000000,
+     "lag": 310, "connected_endpoints": [{"device": 1, "name": "xe-0/0/0"}]},
+    {"id": 302, "device": 3, "name": "ge-0/0/2", "type": "1000base-t", "speed": 1000000,
+     "lag": 310, "connected_endpoints": [{"device": 1, "name": "xe-0/0/1"}]},
+    {"id": 310, "device": 3, "name": "ae0", "type": "lag",
+     "mode": "tagged", "untagged_vlan": 1, "tagged_vlans": [2, 3]},
+    {"id": 303, "device": 3, "name": "ge-0/0/5", "type": "1000base-t", "speed": 1000000,
+     "mode": "access", "untagged_vlan": 1,
+     "connected_endpoints": [{"device": 5, "name": "eth0"}]},
+
+    {"id": 401, "device": 4, "name": "ge-1/0/1", "type": "1000base-t", "speed": 1000000,
+     "connected_endpoints": [{"device": 2, "name": "ge-0/0/1"}]},
+
+    {"id": 501, "device": 5, "name": "eth0", "type": "1000base-t",
+     "connected_endpoints": [{"device": 3, "name": "ge-0/0/5"}]}
+  ],
+
+  "ip_addresses": [
+    {"id": 1001, "address": "10.0.0.1/32",     "assigned_object_type": "dcim.interface", "assigned_object_id": 105, "vrf": null},
+    {"id": 1002, "address": "10.0.0.2/32",     "assigned_object_type": "dcim.interface", "assigned_object_id": 203, "vrf": null},
+    {"id": 1003, "address": "192.0.2.1/31",    "assigned_object_type": "dcim.interface", "assigned_object_id": 101, "vrf": null},
+    {"id": 1004, "address": "192.0.2.0/31",    "assigned_object_type": "dcim.interface", "assigned_object_id": 201, "vrf": null},
+    {"id": 1005, "address": "203.0.113.2/30",  "assigned_object_type": "dcim.interface", "assigned_object_id": 104, "vrf": 1}
+  ],
+
+  "providers": [
+    {"id": 1, "name": "Example Transit", "slug": "example-transit"}
+  ],
+  "provider_networks": [
+    {"id": 1, "name": "Example Transit internet", "provider": 1}
+  ],
+  "circuits": [
+    {"id": 1, "cid": "CKT-EX-12345", "provider": 1, "commit_rate": 1000000, "_type": "Internet transit"}
+  ],
+  "circuit_terminations": [
+    {"id": 901, "circuit": 1, "term_side": "A",
+     "termination_type": "circuits.providernetwork", "termination_id": 1},
+    {"id": 902, "circuit": 1, "term_side": "Z",
+     "termination_type": "dcim.interface", "termination_id": 104}
+  ]
+}

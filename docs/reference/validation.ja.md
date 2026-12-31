@@ -58,6 +58,11 @@ MLNDL のファイルが正しいかどうかの検査と、その重さ (severi
 | **Ethernet Segment**: `members` が 2 つ以上で、`{lag:}` か `{interface:}` のどちらか一方 (型)。同じ機器の脚が 2 つない。1 つの脚 (と、その L1 IF) が 2 つの ES に入っていない。LAG とそのメンバーを併記していない。脚どうしが L1 リンクでつながっていない (ピアリンクを脚にした疑い) | error |
 | **Ethernet Segment**: 脚に LAG のメンバーの IF を書いている (`{lag:}` を促す) | warning |
 | **LAG の束ね方**: `lacp` を書くなら `mode` を書いている (`lacp: {}` は誤り)。`min_links` が 1 以上 | error |
+| **載る関係と線** ([ADR-0030](../decisions/0030-vswitch-as-node.md) D6): 1 つの L1 IF が L1 リンク 2 本の端になっていない | error |
+| **載る関係と線**: L1 IF の `attaches_to: {interface:}` の先が、自分の機器か、自分の機器が載るホストの L1 IF | error |
+| **載る関係と線**: 1 つの L1 IF の上に、別の機器の L1 IF が 2 つ以上載っていない (同じ機器の L1 IF は数えない) | error |
+| **載る関係と線**: ホストに載る機器の L1 リンクの相手が、同じホストに載る機器かホスト自身 | error |
+| **載る関係と線**: 別の機器の L1 IF の上に載る L1 IF が、L1 リンクの端になっていない | error |
 
 ## layer2 ([layer2.md](layer2.ja.md))
 
@@ -70,9 +75,11 @@ MLNDL のファイルが正しいかどうかの検査と、その重さ (severi
 | **bridge**: ポートが 1 つ。ポートの対向も同じ bridge のポート (ルーターのポートを書いた疑い)。ポートが VLAN のポートにもある。LAG のメンバーだけ・ES の脚の一部だけを書いている | warning |
 | **VTEP**: 同じ L3 IF を 2 つの VTEP に・1 つの VTEP に 2 回書いていない。1 つの VTEP に同じ機器の L3 IF を 2 つ書いていない。`sources` が複数なら `address` がある。アドレスが決まり、VTEP の間で重複しない | error |
 | **VTEP**: `sources` が 1 つで、`address` がその L3 IF の `ip` と食い違う。ES の脚の機器の一部だけが VTEP を終端している (どの VTEP も終端していない機器がある) | warning |
+| **オーバーレイのドメイン**: `overlay_domain` を書いた VTEP と書かない VTEP が混ざっていない (書くなら全 VTEP に)。L2VNI の VTEP が 2 つ以上のドメインにまたがるなら、その L2VNI の 2 つ以上のドメインに VTEP を持つ機器 (BGW) がある ([ADR-0029](../decisions/0029-overlay-domains.md) D5) | error |
+| **オーバーレイのドメイン**: どの VTEP も属さないドメインがある | warning |
 | **VNI**: L2VNI と L3VNI を通して `vni` が重複しない | error |
 | **L2VNI の VLAN**: 1 つの VLAN が 2 つ以上の L2VNI の `vlans` に入っていない。1 台の機器に同じ L2VNI の VLAN が 2 つ以上ない (機器はポートと SVI から導く)。Ethernet Segment の脚の機器で、同じ L2VNI の VLAN の番号が同じ。同じ L2VNI の VLAN を指す SVI の `vrf` が一致する ([ADR-0026](../decisions/0026-l2vni-vlans.md) D5) | error |
-| **L2VNI の VLAN**: 同じ L2VNI の `vlans` に同じ `vlan_id` の VLAN が 2 つある (1 つのエントリにまとめる)。L2VNI に参加する機器 (VTEP から導く) に、`vlans` のどの VLAN のポートも SVI もない (VNI を中継するだけの機器ならそのままでよい) ([ADR-0026](../decisions/0026-l2vni-vlans.md) D5) | warning |
+| **L2VNI の VLAN**: 同じ L2VNI の `vlans` に同じ `vlan_id` の VLAN が 2 つある (1 つのエントリにまとめる)。L2VNI に参加する機器 (VTEP から導く) に、`vlans` のどの VLAN のポートも SVI もない (VNI を中継するだけの機器ならそのままでよい。2 つ以上のオーバーレイのドメインに VTEP を持つ機器 (BGW) には出さない。[ADR-0029](../decisions/0029-overlay-domains.md) D6) ([ADR-0026](../decisions/0026-l2vni-vlans.md) D5) | warning |
 | **VRF と L3VNI**: VRF の `l3vni` が定義されている。VRF の `l3vni` と L3VNI の `vrf` が互いに一致する | error |
 | **サブ IF**: `vlan_id` が 1〜4094。同じ基盤の上でタグが重複しない。`attaches_to` が `{interface:}` か `{lag:}`。タグと `layer2.vlans` の照合は**しない** | error |
 
@@ -83,7 +90,7 @@ MLNDL のファイルが正しいかどうかの検査と、その重さ (severi
 | **IP アドレス**: `ip` は IPv4、`ipv6` は IPv6 のプレフィックス付きアドレス (`ip` に IPv6 を書くと移動先を示す) | error |
 | **所属**: L3 IF の `node` が、`attaches_to` の参照先 (L1 IF・LAG・サブ IF) の機器 (群) に含まれる | error |
 | **重複**: 同じ `(node, name)` の L3 IF が 2 つない | error |
-| **SVI の紐づけ忘れ**: `name` が VLAN らしい名前 (`Vlan100` など) なのに `attaches_to` がない | warning |
+| **SVI の紐づけ忘れ**: `name` が VLAN らしい名前 (`Vlan100` など) なのに `attaches_to` がない。SVI として書くなら `attaches_to: {vlan:}` を書く案内。`name` では分類を決めないので、`--strict` でも止めない ([ADR-0011](../decisions/0011-layer3-data-plane.md) D11、[ADR-0031](../decisions/0031-netbox-adapter-contract.md) D11) | info |
 | **ゲートウェイ冗長**: IPv4 の VIP が IF のサブネットに入る (IF に `ip` がなければ warning)。同じ IF・同じ mode・同じアドレスファミリーで `group_id` が重複しない。IPv6 の VIP はリンクローカル。anycast gateway の群で `ip` / `ipv6` が一致する。VLAN が L2VNI に入っていれば、その L2VNI の SVI 全体で比べ、入っていなければ VLAN ごとに比べる ([ADR-0026](../decisions/0026-l2vni-vlans.md) D6) | error |
 | **ゲートウェイ冗長**: 同じ L2VNI (L2VNI に入らない VLAN なら同じ VLAN) の SVI に、anycast gateway と、vrrp などほかの方式が混ざっている ([ADR-0026](../decisions/0026-l2vni-vlans.md) D6) | warning |
 | **トンネル**: `source` が同じ機器の L3 IF。`destination_interface` が別の機器の L3 IF。`destination_ip` と `destination_interface` のちょうど一方がある。外側のアドレスファミリーが `source` と宛先で一致する | error |

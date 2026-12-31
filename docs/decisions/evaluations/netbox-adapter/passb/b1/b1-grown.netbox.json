@@ -1,0 +1,43 @@
+{
+  "_comment": [
+    "b1-grown — b1 の NetBox に 3 つ目のサイト (north-dc) を足し、同じ vid を持たせたらどうなるか。",
+    "id の揺れ (ADR-0032 Consequences の『NetBox のデータが育つと id が変わる』) を実例で見る",
+    "",
+    "追加:",
+    "  - site north-dc",
+    "  - vid 500 を site north-dc (Group なし) にも作る: b1 では衝突なしだったので vlan-500 だった。",
+    "    b1-grown では衝突するので vlan-500-east-dc / vlan-500-north-dc に id が変わる",
+    "  - vid 900 を site north-dc (Group なし) にも作る: b1 では衝突なし (Site もない) で vlan-900 だった。",
+    "    b1-grown では衝突するが、元の vid 900 には Site スコープがない。優先順位 3 (-N) に落ちる",
+    "  - vid 100 の東西 Group はそのまま (id は変わらない)"
+  ],
+
+  "sites": [
+    {"id": 1, "name": "East DC",  "slug": "east-dc"},
+    {"id": 2, "name": "West DC",  "slug": "west-dc"},
+    {"id": 3, "name": "North DC", "slug": "north-dc"}
+  ],
+
+  "vlan_groups": [
+    {"id": 1, "name": "East DC core", "slug": "east-dc-core", "scope_type": "dcim.site", "scope_id": 1},
+    {"id": 2, "name": "West DC core", "slug": "west-dc-core", "scope_type": "dcim.site", "scope_id": 2}
+  ],
+
+  "vlans": [
+    {"id": 10, "vid": 100, "name": "app",        "group": 1, "site": 1},
+    {"id": 11, "vid": 100, "name": "app",        "group": 2, "site": 2},
+
+    {"id": 20, "vid": 500, "name": "server",     "group": null, "site": 1,
+                 "_note": "b1 のまま。衝突が発生するので id が vlan-500 → vlan-500-east-dc に変わる"},
+    {"id": 21, "vid": 500, "name": "server-n",   "group": null, "site": 3,
+                 "_note": "新規。vid 500 の衝突を作る"},
+
+    {"id": 30, "vid": 900, "name": "transit",    "group": null, "site": null,
+                 "_note": "b1 のまま。Site スコープなし"},
+    {"id": 31, "vid": 900, "name": "transit-n",  "group": null, "site": 3,
+                 "_note": "新規。vid 900 の衝突を作るが、片方が Site なしなので -N に落ちる"},
+
+    {"id": 40, "vid": 700, "name": "mgmt-east",  "group": null, "site": 1},
+    {"id": 41, "vid": 700, "name": "mgmt-west",  "group": null, "site": 2}
+  ]
+}

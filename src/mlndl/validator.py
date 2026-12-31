@@ -39,6 +39,7 @@ Severity (ADR-0002 D8):
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -46,6 +47,8 @@ from pydantic import BaseModel
 
 from .derive import (bgp_session_views, end_path_labels, ethernet_segments, igp_adjacency_views,
                      l2vni_participants, vlan_l2vnis, vlan_port_nodes, vlan_svi_nodes,
+                     IMPLICIT_DOMAIN, l2vni_domain_gateways, l2vni_overlay_domains,
+                     l1_interface_supports, l1_node_hosts,
                      l3_and_tunnels, outside_svi_subnet, vlan_endpoints, vlan_svi_networks)
 from .schema.control_plane import BgpInsideEndpoint, BgpSession, OspfAdjacency
 from .schema.layer3 import L3_ATTACH_KEYS, TunnelInterface
@@ -194,6 +197,7 @@ def _collect(topology: MLNDLTopology) -> list[ValidationError]:
     # ── Layer 1 ──────────────────────────────────────────────────────────
     if topology.layer1:
         _validate_l1(topology.layer1, iface_node, member_lag, spaces, errors)
+        _validate_l1_stacking(topology, errors)
 
     # ── L2VNI と機器ごとの VLAN の文脈 (ADR-0026) ──────────────────────────
     segment_of = _segment_of_leg(topology.layer1)
@@ -223,6 +227,7 @@ def _collect(topology: MLNDLTopology) -> list[ValidationError]:
 
     # ── L2VNI の VLAN と anycast gateway (ADR-0026 D5・D6) ─────────────────
     _validate_l2vnis(topology, vni_ctx, node_ids, errors)
+    _validate_overlay_domains(topology, errors)
     if topology.layer3:
         _check_anycast_consistency(topology.layer3, vlan_ids, vni_ctx, errors)
 
@@ -258,6 +263,101 @@ def _validate_l1(l1, iface_node, member_lag, spaces, errors):
     for i, iface in enumerate(l1.interfaces):
         if iface.attaches_to is not None:
             _check_attaches_to(iface.attaches_to, f"layer1.interfaces[{i}].attaches_to", spaces, errors)
+
+
+def _validate_l1_stacking(topology: MLNDLTopology, errors: list[ValidationError]) -> None:
+    """L1 IF の線と載り方 (ADR-0030 D6)
+
+    role は読まず、参照の形だけで決める。「ホスト」は機器の attaches_to の 1 段先 (連鎖はたどらない)。
+      1. 1 つの L1 IF は L1 リンク 1 本の端にしかならない
+      2. L1 IF の attaches_to: {interface:} の先の IF の機器は、自分の機器か、自分の機器のホスト
+      3. 1 つの L1 IF の上に載る IF のうち、載る先と別の機器のものは 1 つまで (同じ機器の VF などは数えない)
+      4. L1 リンクの片端の機器がホスト H に載るなら、もう片端の機器は H か、H に載る機器
+      5. 別の機器の L1 IF の上に載る L1 IF は、L1 リンクの端にならない
+    端や載る先の id が未定義なら出さない (_check_refs / _check_attaches_to が出す)
+    """
+    l1 = topology.layer1
+    if l1 is None:
+        return
+    iface_node = {i.id: i.node for i in l1.interfaces}
+    index_of = {i.id: n for n, i in enumerate(l1.interfaces)}
+    hosts = l1_node_hosts(topology)
+    supports = l1_interface_supports(topology)
+
+    # 1. 1 つの L1 IF は L1 リンク 1 本の端
+    first_link: dict[str, str] = {}
+    for n, link in enumerate(l1.links):
+        for end in dict.fromkeys(link.endpoints):
+            if end not in iface_node:
+                continue
+            if end in first_link:
+                errors.append(ValidationError(
+                    f"layer1.links[{n}]",
+                    f"'{end}' はすでに L1 リンク '{first_link[end]}' の端です。1 つの L1 IF は L1 リンク 1 本の端にしかなれません。"
+                    f"別のポートを足すか、片方のリンクを消してください。vSwitch のアップリンクは vmnic と線で結ばず、"
+                    f"attaches_to: {{interface: <vmnic>}} で載せます (ADR-0030 D6)",
+                ))
+            else:
+                first_link[end] = link.id
+
+    # 2. 載る先の IF の機器は、自分の機器か、自分の機器のホスト
+    wrong_host: set[str] = set()
+    for iface_id, target in supports.items():
+        own, target_node = iface_node[iface_id], iface_node[target]
+        if target_node == own or hosts.get(own) == target_node:
+            continue
+        wrong_host.add(iface_id)
+        where = f"自分の機器 '{own}' か、'{own}' が載るホスト '{hosts[own]}' " if own in hosts else f"自分の機器 '{own}' "
+        errors.append(ValidationError(
+            f"layer1.interfaces[{index_of[iface_id]}].attaches_to.interface",
+            f"'{iface_id}' は機器 '{own}' の IF ですが、載る先の '{target}' は機器 '{target_node}' の IF です。"
+            f"L1 IF が載る先は、{where}の L1 IF です (ADR-0030 D6)",
+        ))
+
+    # 3. 1 つの L1 IF の上に載る別の機器の IF は 1 つまで
+    stacked: dict[str, list[str]] = defaultdict(list)
+    for iface_id, target in supports.items():
+        if iface_id not in wrong_host and iface_node[iface_id] != iface_node[target]:
+            stacked[target].append(iface_id)
+    for target, ifaces in stacked.items():
+        for iface_id in ifaces[1:]:
+            errors.append(ValidationError(
+                f"layer1.interfaces[{index_of[iface_id]}].attaches_to.interface",
+                f"'{target}' の上には、別の機器の '{ifaces[0]}' がすでに載っています ('{iface_id}' は機器 '{iface_node[iface_id]}' の IF)。"
+                f"1 つの L1 IF の上に載る別の機器の L1 IF は 1 つだけです。1 つの vmnic を 2 つの vSwitch や 2 つのアップリンクで"
+                f"使っていないか確かめてください。同じ機器の L1 IF (SR-IOV の VF など) はいくつでも載せられます (ADR-0030 D6)",
+            ))
+
+    # 4. ホストに載る機器の線は、同じホストの中だけ
+    for n, link in enumerate(l1.links):
+        a, b = link.endpoints
+        if a not in iface_node or b not in iface_node:
+            continue
+        for x, y in ((a, b), (b, a)):
+            nx, ny = iface_node[x], iface_node[y]
+            h = hosts.get(nx)
+            if h is None or ny == h or hosts.get(ny) == h:
+                continue
+            errors.append(ValidationError(
+                f"layer1.links[{n}]",
+                f"片端 '{x}' の機器 '{nx}' はホスト '{h}' に載りますが、もう片端 '{y}' の機器 '{ny}' は '{h}' 自身でも、"
+                f"'{h}' に載る機器でもありません。ホストに載る機器を線で結べるのは、同じホストの機器か、ホスト自身です。"
+                f"VM の vNIC は、同じホストの vSwitch のポートと結んでください (ADR-0030 D6)",
+            ))
+            break
+
+    # 5. 別の機器の IF の上に載る L1 IF は、L1 リンクの端にならない
+    for n, link in enumerate(l1.links):
+        for end in dict.fromkeys(link.endpoints):
+            target = supports.get(end)
+            if target is None or iface_node[target] == iface_node[end]:
+                continue
+            errors.append(ValidationError(
+                f"layer1.links[{n}]",
+                f"'{end}' は attaches_to で別の機器 '{iface_node[target]}' の L1 IF '{target}' の上に載っているので、"
+                f"L1 リンクの端にはなれません。載る関係は attaches_to だけで書き、線は書かないでください。"
+                f"VF や macvtap のように線を持たせるなら、載る先と同じ機器 (ホスト) の L1 IF にします (ADR-0030 D6)",
+            ))
 
 
 def _validate_ethernet_segments(l1, iface_node, member_lag, spaces, errors):
@@ -568,6 +668,7 @@ def _validate_l2vnis(topology: MLNDLTopology, ctx: _L2vniContext, node_ids, erro
     l2vnis = [(i, vx) for i, vx in enumerate(topology.layer2.vxlans) if isinstance(vx, L2VxLAN)]
     index_of = {vx.id: i for i, vx in l2vnis}
     participants = l2vni_participants(topology)
+    gateways = l2vni_domain_gateways(topology)       # ADR-0029 D6: ドメインをまたぐ機器 (BGW) には 10 を出さない
     svis_of: dict[str, list] = {}
     if topology.layer3:
         for iface in topology.layer3.interfaces:
@@ -642,7 +743,7 @@ def _validate_l2vnis(topology: MLNDLTopology, ctx: _L2vniContext, node_ids, erro
         carried = set().union(*(ctx.port_nodes.get(v, set()) | ctx.svi_nodes.get(v, set())
                                 for v in vx.vlans if v in vlans))
         if carried:
-            for m in sorted(participants.get(vx.id, set()) - carried):
+            for m in sorted(participants.get(vx.id, set()) - carried - gateways.get(vx.id, set())):
                 if m in node_ids:
                     errors.append(ValidationError(
                         path,
@@ -651,6 +752,56 @@ def _validate_l2vnis(topology: MLNDLTopology, ctx: _L2vniContext, node_ids, erro
                         f"そうでなければ VLAN の載せ忘れか、vlans への書き忘れです (ADR-0026 D5)",
                         "warning",
                     ))
+
+
+def _validate_overlay_domains(topology: MLNDLTopology, errors) -> None:
+    """オーバーレイのドメイン (ADR-0029 D5)。参照の存在は Ref の汎用の検査"""
+    l2 = topology.layer2
+    if not l2:
+        return
+    with_domain = [v for v in l2.vteps if v.overlay_domain is not None]
+    without = [v for v in l2.vteps if v.overlay_domain is None]
+
+    # 2: 書いた VTEP と書かない VTEP の混在
+    if with_domain and without:
+        i = next(k for k, v in enumerate(l2.vteps) if v.overlay_domain is None)
+        listed = " / ".join(v.id for v in without[:3]) + (" など" if len(without) > 3 else "")
+        errors.append(ValidationError(
+            f"layer2.vteps[{i}].overlay_domain",
+            f"VTEP '{with_domain[0].id}' には overlay_domain が書いてありますが、{listed} には書いてありません。"
+            f"overlay_domain を使うなら、すべての VTEP に書いてください。書かない VTEP があると、"
+            f"暗黙の 1 つのドメインなのか書き忘れなのか分かりません (ADR-0029 D3・D5)",
+        ))
+    else:
+        # 3: ドメインをまたぐ L2VNI に、ドメインをつなぐ機器がない (2 の error があるときは出さない)
+        domains = l2vni_overlay_domains(topology)
+        gateways = l2vni_domain_gateways(topology)
+        defined = {od.id for od in l2.overlay_domains}
+        for i, vx in enumerate(l2.vxlans):
+            if not isinstance(vx, L2VxLAN):
+                continue
+            doms = [d for d in domains.get(vx.id, []) if d != IMPLICIT_DOMAIN]
+            if any(d not in defined for d in doms):
+                continue                     # 未定義のドメインは Ref の error で示す。重ねて出さない
+            if len(doms) >= 2 and not gateways.get(vx.id):
+                errors.append(ValidationError(
+                    f"layer2.vxlans[{i}].vteps",
+                    f"L2VNI '{vx.id}' の VTEP は {len(doms)} つのオーバーレイのドメイン ({' / '.join(doms)}) にまたがっていますが、"
+                    f"2 つ以上のドメインに VTEP を持つ機器がありません。ドメインのあいだはトンネルを張らないので、"
+                    f"このままでは L2VNI がドメインごとに分かれます。ドメインをつなぐ機器 (境界ゲートウェイ、BGW) の VTEP を"
+                    f"それぞれのドメインに書き、vteps に足してください (ADR-0029 D5)",
+                ))
+
+    # 4: どの VTEP も属さないドメイン
+    used = {v.overlay_domain for v in with_domain}
+    for i, od in enumerate(l2.overlay_domains):
+        if od.id not in used:
+            errors.append(ValidationError(
+                f"layer2.overlay_domains[{i}]",
+                f"オーバーレイのドメイン '{od.id}' に属する VTEP がありません。VTEP の overlay_domain に書くか、"
+                f"使わないなら overlay_domains から外してください (ADR-0029 D5)",
+                "warning",
+            ))
 
 
 def _validate_bridges(topology: MLNDLTopology, spaces, member_lag, segments, errors) -> None:
@@ -1481,6 +1632,8 @@ def _check_conventions(topology: MLNDLTopology, errors: list[ValidationError]) -
             _warn_prefix(errors, f"layer2.vxlans[{i}].id", vx.id, "vni-", "VNI")
         for i, vtep in enumerate(topology.layer2.vteps):
             _warn_prefix(errors, f"layer2.vteps[{i}].id", vtep.id, "vtep-", "VTEP")
+        for i, od in enumerate(topology.layer2.overlay_domains):
+            _warn_prefix(errors, f"layer2.overlay_domains[{i}].id", od.id, "od-", "オーバーレイのドメイン")
         for i, si in enumerate(topology.layer2.subinterfaces):
             _warn_prefix(errors, f"layer2.subinterfaces[{i}].id", si.id, "subif-", "サブインターフェース")
         for i, br in enumerate(topology.layer2.bridges):
@@ -1492,13 +1645,15 @@ def _check_conventions(topology: MLNDLTopology, errors: list[ValidationError]) -
         for i, tun in enumerate(topology.layer3.tunnel_interfaces):
             _warn_prefix(errors, f"layer3.tunnel_interfaces[{i}].id", tun.id, "tunnel-", "トンネル")
         for i, iface in enumerate(topology.layer3.interfaces):
-            # SVI のつもりで VLAN に紐づけ忘れた書き方を拾う (ADR-0011 D3)
+            # SVI のつもりで VLAN に紐づけ忘れた書き方への合図 (ADR-0011 D3)。
+            # name で分類しない (ADR-0011 D11) ので、--strict で落ちない info にとどめる (ADR-0031)
             if iface.attaches_to is None and "vlan" in iface.name.lower():
                 errors.append(ValidationError(
                     f"layer3.interfaces[{i}].attaches_to",
-                    f"name '{iface.name}' は SVI に見えますが VLAN に紐づいていません。"
-                    f"attaches_to: {{vlan: <VLAN id>}} を指定してください (ADR-0011 D3)",
-                    "warning",
+                    f"name '{iface.name}' に vlan を含みますが attaches_to がありません。"
+                    f"SVI のつもりなら attaches_to: {{vlan: <VLAN id>}} を書いてください。"
+                    f"name からは SVI と判定しません (ADR-0011 D3・D11)",
+                    "info",
                 ))
 
     if topology.control_plane:

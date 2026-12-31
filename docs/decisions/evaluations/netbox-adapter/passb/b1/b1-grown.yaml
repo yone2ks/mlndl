@@ -1,0 +1,64 @@
+# b1-grown — b1 に 3 つ目のサイトが同じ vid を足したときの id の揺れ
+#
+# 入力: b1-grown.netbox.json
+#
+# b1 からの id の変化:
+#   - vlan-500 → vlan-500-east-dc  (衝突が発生 → Site.slug を付与)
+#   - (新規) vlan-500-north-dc
+#   - vlan-900 → vlan-900 のまま?   (元の vid 900 は Site スコープなし。優先順位 3 で -N に落ちる)
+#       実際の判断: ADR-0032 D5 の優先順位 3 「Group も Site スコープもない」+ ADR-0031 D10 「衝突の -N の採番は
+#       NetBox の PK の昇順で固定。PK の小さいほうが接尾辞なし」の組み合わせで、PK 30 (元) は vlan-900 のまま、
+#       PK 31 (新) は Site スコープがあるので vlan-900-north-dc になる。混ざり方: 片方が -N の候補、もう片方は
+#       Site スコープを使える、という非対称が生まれる
+#
+# 書きにくかった点:
+#   1. ADR-0032 D5 の優先順位は VLAN **ごと** に適用するのか、衝突する群ごとにそろえて適用するのかが読み取れない。
+#      ここでは「VLAN ごとに独立して評価し、同じ id に 2 つ以上が落ちたら -N で分ける」と解釈した。別の解釈: 「衝突
+#      した群全体で、使える最も強い scope にそろえる (ここでは Site スコープしか使えないから、Site なしの方は
+#      -N ではなく -no-site のような special suffix)」
+#   2. 3 つ目のサイトを足しただけで、既存の 2 つの vlan の id (vlan-500 / vlan-900) が動く。アダプターの運用で
+#      下流ツール (ndl-viz・eve-lab-builder) が id を覚えていると壊れる。ADR-0032 Consequences の 1 行目に書いた
+#      懸念が実データで現れた
+#
+# 想定: valid (ポート割り当てなしで id の定義だけ)
+#
+# アダプター報告:
+#   inferred: なし
+#   dropped: なし
+#   out_of_scope: なし
+#   fatal: なし
+#   notes (情報): id の変化を源泉参照 (meta.netbox.source_refs) に残して、下流ツールが変化を追えるようにする
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-b1-grown
+  description: Pass B b1-grown — 3 つ目のサイトを足したときの VLAN id の揺れ
+  network_types: [l2-network]
+  netbox:
+    source_refs:
+      vlan-100-east-dc-core: [{type: ipam.vlan, pk: 10}]
+      vlan-100-west-dc-core: [{type: ipam.vlan, pk: 11}]
+      vlan-500-east-dc: [{type: ipam.vlan, pk: 20, note: "b1 では vlan-500 だった"}]
+      vlan-500-north-dc: [{type: ipam.vlan, pk: 21}]
+      vlan-900: [{type: ipam.vlan, pk: 30, note: "b1 と同じ id だが、衝突群の中で -N なしに固定"}]
+      vlan-900-north-dc: [{type: ipam.vlan, pk: 31}]
+      vlan-700-east-dc: [{type: ipam.vlan, pk: 40}]
+      vlan-700-west-dc: [{type: ipam.vlan, pk: 41}]
+
+layer2:
+  vlans:
+    - {id: vlan-100-east-dc-core, vlan_id: 100, name: app}
+    - {id: vlan-100-west-dc-core, vlan_id: 100, name: app}
+
+    # b1 の vlan-500 は vlan-500-east-dc に変わった (衝突で Site.slug を付与)
+    - {id: vlan-500-east-dc,  vlan_id: 500, name: server}
+    - {id: vlan-500-north-dc, vlan_id: 500, name: server-n}
+
+    # b1 の vlan-900 は Site スコープがないので、衝突しても -N なしに固定 (PK 昇順の 1 つ目)
+    # 新しい方 (PK 31) は Site スコープを使う。非対称な id
+    - {id: vlan-900,          vlan_id: 900, name: transit, description: "no site; PK 30 keeps the bare form"}
+    - {id: vlan-900-north-dc, vlan_id: 900, name: transit-n}
+
+    - {id: vlan-700-east-dc, vlan_id: 700, name: mgmt-east}
+    - {id: vlan-700-west-dc, vlan_id: 700, name: mgmt-west}

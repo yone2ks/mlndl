@@ -1,0 +1,222 @@
+# p1 — NetBox + p1-supplement.yaml を変換した最終の mlndl YAML
+#
+# 想定: valid (python -m mlndl validate --strict で通る)
+#
+# 入力:
+#   - p1.netbox.json
+#   - p1-supplement.yaml
+#
+# この YAML はテスト期待値の形。アダプターが「取り出し → 変換 → 補足の合成 → 出力」の後に
+# これと一致するバイト列を出すのを目標にする (Pass A A8 の冪等性)。
+#
+# 主な写り方:
+#   - VLAN Group の衝突 (vid 100 が 2 Group) → id にサフィックス
+#     - vlan-100-wdc-prod / vlan-100-wdc-dmz
+#     - 単独で衝突なしの Group なしは vlan-200 / vlan-300
+#   - NetBox の Interface.speed と CircuitTermination.port_speed は Kbps → link_speed に換算
+#     25000000 Kbps = 25 Gbps = 25G、1000000 Kbps = 1 Gbps = 1G
+#   - FHRP: FHRPGroup (vrrp3, group 20) を mode: vrrp に書き換え、v4 と v6 の VIP を別エントリに分けて
+#     それぞれの SVI の gateway_redundancy に入れる (priority は FHRPGroupAssignment から)
+#   - anycast gateway: vlan-100-wdc-prod SVI 2 台 × role: anycast × 同じ IP (172.16.100.1/24) ×
+#     同じ VRF × 別機器 × 同じプレフィックス長 → mode: anycast_gateway
+#   - サブ IF: Ethernet5.300 の untagged_vlan.vid=300 を subinterface の vlan_id として取る
+#   - 回線: CircuitTermination → role: provider-network の箱を作り、L1 リンクで wdc-leaf-01-ethernet4 と結ぶ
+#     name / description に Provider・CID・PP 情報を書く (ADR-0017 D4)
+#   - SVI バインディング: 補足の svi_bindings から attaches_to を埋める
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-p1
+  description: Pass C p1 — 1 サイトの小さな EVPN の DC を NetBox + supplement から通しで変換
+  network_types: [l1-physical, l2-network, l3-unicast]
+  netbox:
+    sites:
+      wdc: West DC
+    source_refs:
+      # 衝突で id にサフィックスが付いたもの、FHRP で複数の NetBox エントリから作ったもの、
+      # 合成した provider-network の箱、など、原本の PK を追いたいものを書く
+      vlan-100-wdc-prod:
+        - {model: ipam.vlan, pk: 10}
+      vlan-100-wdc-dmz:
+        - {model: ipam.vlan, pk: 11}
+      wdc-leaf-01-vlan200:
+        - {model: dcim.interface, pk: 221}
+        - {model: ipam.fhrpgroup, pk: 1, note: "FHRPGroup を gateway_redundancy に分解"}
+      wdc-leaf-02-vlan200:
+        - {model: dcim.interface, pk: 321}
+        - {model: ipam.fhrpgroup, pk: 1}
+      net-example-isp:
+        - {model: circuits.provider, pk: 1}
+      net-example-isp-wdc:
+        - {model: circuits.circuittermination, pk: 1}
+      link-wdc-leaf-01-example-isp:
+        - {model: circuits.circuit, pk: 1}
+
+layer1:
+  nodes:
+    # ── サイト内 ──
+    - {id: wdc-spine-01, name: wdc-spine-01, role: spine,  implementation: physical,
+       device_type: arista-eos, labels: {site: wdc}}
+    - {id: wdc-leaf-01,  name: wdc-leaf-01,  role: leaf,   implementation: physical,
+       device_type: arista-eos, labels: {site: wdc}}
+    - {id: wdc-leaf-02,  name: wdc-leaf-02,  role: leaf,   implementation: physical,
+       device_type: arista-eos, labels: {site: wdc}}
+    - {id: wdc-srv-01,   name: wdc-srv-01,   role: server, implementation: physical,
+       device_type: linux,      labels: {site: wdc}}
+
+    # ── 事業者網 (ADR-0017 D3)。labels.site は付けない ──
+    - {id: net-example-isp, name: "ExampleISP", role: provider-network,
+       description: "Provider ExampleISP, service via circuit CID-WDC-INET-0001"}
+
+  interfaces:
+    # spine
+    - {id: wdc-spine-01-ethernet1, node: wdc-spine-01, name: Ethernet1}
+    - {id: wdc-spine-01-ethernet2, node: wdc-spine-01, name: Ethernet2}
+
+    # leaf-01
+    - {id: wdc-leaf-01-ethernet1,  node: wdc-leaf-01,  name: Ethernet1}
+    - {id: wdc-leaf-01-ethernet2,  node: wdc-leaf-01,  name: Ethernet2}
+    - {id: wdc-leaf-01-ethernet3,  node: wdc-leaf-01,  name: Ethernet3}
+    - {id: wdc-leaf-01-ethernet4,  node: wdc-leaf-01,  name: Ethernet4}
+    - {id: wdc-leaf-01-ethernet5,  node: wdc-leaf-01,  name: Ethernet5}
+
+    # leaf-02
+    - {id: wdc-leaf-02-ethernet1,  node: wdc-leaf-02,  name: Ethernet1}
+    - {id: wdc-leaf-02-ethernet2,  node: wdc-leaf-02,  name: Ethernet2}
+    - {id: wdc-leaf-02-ethernet3,  node: wdc-leaf-02,  name: Ethernet3}
+
+    # server
+    - {id: wdc-srv-01-eth0,        node: wdc-srv-01,   name: eth0}
+    - {id: wdc-srv-01-eth1,        node: wdc-srv-01,   name: eth1}
+
+    # 事業者網の接続点 (name は接続する拠点名)
+    - {id: net-example-isp-wdc,    node: net-example-isp, name: wdc}
+
+  links:
+    # ── underlay ──
+    - {id: link-wdc-spine-01-leaf-01, endpoints: [wdc-spine-01-ethernet1, wdc-leaf-01-ethernet1], link_speed: 25G}
+    - {id: link-wdc-spine-01-leaf-02, endpoints: [wdc-spine-01-ethernet2, wdc-leaf-02-ethernet1], link_speed: 25G}
+
+    # ── MLAG peer-link ──
+    - {id: link-wdc-leaf-01-leaf-02,  endpoints: [wdc-leaf-01-ethernet2, wdc-leaf-02-ethernet2], link_speed: 25G,
+       link_role: peer-link}
+
+    # ── server MLAG access ──
+    - {id: link-wdc-leaf-01-srv-01,   endpoints: [wdc-leaf-01-ethernet3, wdc-srv-01-eth0], link_speed: 25G}
+    - {id: link-wdc-leaf-02-srv-01,   endpoints: [wdc-leaf-02-ethernet3, wdc-srv-01-eth1], link_speed: 25G}
+
+    # ── 回線 (CircuitTermination) ──
+    - id: link-wdc-leaf-01-example-isp
+      endpoints: [wdc-leaf-01-ethernet4, net-example-isp-wdc]
+      link_speed: 1G
+      description: "Internet uplink, 1 Gbps CIR; CID CID-WDC-INET-0001; XC XC-0001; PP Rack A-12 PP-3 / 24"
+
+  lags:
+    - {id: lag-wdc-leaf-01-bond1, node: wdc-leaf-01, name: Bond1, members: [wdc-leaf-01-ethernet3]}
+    - {id: lag-wdc-leaf-02-bond1, node: wdc-leaf-02, name: Bond1, members: [wdc-leaf-02-ethernet3]}
+    - {id: lag-wdc-srv-01-bond0,  node: wdc-srv-01,  name: bond0, members: [wdc-srv-01-eth0, wdc-srv-01-eth1]}
+
+  ethernet_segments:
+    # 補足から追加
+    - {id: es-wdc-srv-01, members: [{lag: lag-wdc-leaf-01-bond1}, {lag: lag-wdc-leaf-02-bond1}]}
+
+layer2:
+  vlans:
+    # 衝突あり (vid 100 を 2 Group が持つ) → Group.slug で suffix
+    - {id: vlan-100-wdc-prod, vlan_id: 100, name: app,
+       access_ports: [{ethernet_segment: es-wdc-srv-01}],
+       description: "VLAN Group: WDC prod"}
+    - {id: vlan-100-wdc-dmz,  vlan_id: 100, name: guest,
+       description: "VLAN Group: WDC dmz; ports not assigned yet"}
+
+    # 衝突なし・Group なし → bare 形
+    - {id: vlan-200, vlan_id: 200, name: transit,
+       description: "transit VLAN for VRRP"}
+    - {id: vlan-300, vlan_id: 300, name: p2p,
+       description: "handoff VLAN for subif-wdc-leaf-01-ethernet5-300"}
+
+  vteps:
+    - {id: vtep-wdc-leaf-01-02,
+       sources: [wdc-leaf-01-lo, wdc-leaf-02-lo],
+       address: 10.0.100.1/32,
+       description: "shared anycast VTEP for wdc-leaf-01 and wdc-leaf-02"}
+
+  vxlans:
+    - {id: vni-10100, type: l2vni, vni: 10100,
+       vlans: [vlan-100-wdc-prod], vteps: [vtep-wdc-leaf-01-02]}
+    - {id: vni-50001, type: l3vni, vni: 50001,
+       vrf: vrf-tenant-a, irb_mode: symmetric}
+
+  subinterfaces:
+    - {id: subif-wdc-leaf-01-ethernet5-300,
+       attaches_to: {interface: wdc-leaf-01-ethernet5},
+       vlan_id: 300, name: Ethernet5.300,
+       description: "vlan_id from NetBox untagged_vlan.vid (S7)"}
+
+layer3:
+  vrfs:
+    - {id: vrf-default}
+    - {id: vrf-tenant-a, rd: "65001:100", l3vni: vni-50001,
+       route_targets: {import: ["65001:100"], export: ["65001:100"]}}
+
+  interfaces:
+    # ── ループバック ──
+    - {id: wdc-spine-01-lo, node: wdc-spine-01, name: Loopback0, ip: 10.0.0.1/32}
+    - {id: wdc-leaf-01-lo,  node: wdc-leaf-01,  name: Loopback0, ip: 10.0.0.11/32}
+    - {id: wdc-leaf-02-lo,  node: wdc-leaf-02,  name: Loopback0, ip: 10.0.0.12/32}
+
+    # ── underlay P2P (/31) ──
+    - {id: wdc-spine-01-ethernet1-l3, node: wdc-spine-01, name: Ethernet1, ip: 10.1.0.0/31,
+       attaches_to: {interface: wdc-spine-01-ethernet1}}
+    - {id: wdc-leaf-01-ethernet1-l3,  node: wdc-leaf-01,  name: Ethernet1, ip: 10.1.0.1/31,
+       attaches_to: {interface: wdc-leaf-01-ethernet1}}
+    - {id: wdc-spine-01-ethernet2-l3, node: wdc-spine-01, name: Ethernet2, ip: 10.1.0.2/31,
+       attaches_to: {interface: wdc-spine-01-ethernet2}}
+    - {id: wdc-leaf-02-ethernet1-l3,  node: wdc-leaf-02,  name: Ethernet1, ip: 10.1.0.3/31,
+       attaches_to: {interface: wdc-leaf-02-ethernet1}}
+
+    # ── SVI (補足 svi_bindings で attaches_to を埋めた) ──
+    # vlan-100-wdc-prod: anycast_gateway (role: anycast + 同じ IP + 同じ VRF + 別機器 + 同じプレフィックス長)
+    - id: wdc-leaf-01-vlan100
+      node: wdc-leaf-01
+      name: Vlan100
+      attaches_to: {vlan: vlan-100-wdc-prod}
+      ip: 172.16.100.1/24
+      vrf: vrf-tenant-a
+      gateway_redundancy:
+        - {mode: anycast_gateway}
+    - id: wdc-leaf-02-vlan100
+      node: wdc-leaf-02
+      name: Vlan100
+      attaches_to: {vlan: vlan-100-wdc-prod}
+      ip: 172.16.100.1/24
+      vrf: vrf-tenant-a
+      gateway_redundancy:
+        - {mode: anycast_gateway}
+
+    # vlan-200: VRRP (v4 + v6 の VIP を別エントリに、priority は FHRPGroupAssignment から)
+    - id: wdc-leaf-01-vlan200
+      node: wdc-leaf-01
+      name: Vlan200
+      attaches_to: {vlan: vlan-200}
+      ip: 192.0.2.1/24
+      ipv6: 2001:db8:200::1/64
+      gateway_redundancy:
+        - {mode: vrrp, group_id: 20, vip: 192.0.2.254, priority: 110}
+        - {mode: vrrp, group_id: 20, vip: "fe80::1", priority: 110}
+    - id: wdc-leaf-02-vlan200
+      node: wdc-leaf-02
+      name: Vlan200
+      attaches_to: {vlan: vlan-200}
+      ip: 192.0.2.2/24
+      ipv6: 2001:db8:200::2/64
+      gateway_redundancy:
+        - {mode: vrrp, group_id: 20, vip: 192.0.2.254, priority: 100}
+        - {mode: vrrp, group_id: 20, vip: "fe80::1", priority: 100}
+
+    # ── サブ IF の L3 (subinterface に載る) ──
+    - {id: wdc-leaf-01-ethernet5-300-l3,
+       node: wdc-leaf-01, name: Ethernet5.300,
+       attaches_to: {subinterface: subif-wdc-leaf-01-ethernet5-300},
+       ip: 10.9.0.1/30}

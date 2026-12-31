@@ -1,0 +1,10 @@
+# NetBox にすでに名前 'leaf1' のある Device (pk=20) を device_names で指して、
+# 別の名前 'leaf1-new' を与えようとする。
+# device_names は「名前のない機器に名前を与える」欄で、改名は目的外。
+# 改名は layer1.nodes の全置換の口 (区画名で id を上書き) で行う。
+supplement_version: "mlndl-netbox-supplement/1"
+
+netbox:
+  device_names:
+    - target: {model: dcim.device, pk: 20}
+      name: leaf1-new

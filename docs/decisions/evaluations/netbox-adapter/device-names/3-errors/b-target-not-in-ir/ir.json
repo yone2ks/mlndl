@@ -1,0 +1,29 @@
+{
+  "schema": "mlndl-netbox-ir/1",
+  "netbox_version": "4.7.7",
+  "sites": [
+    {"id": 1, "name": "DC1", "slug": "dc1"}
+  ],
+  "regions": [],
+  "site_groups": [],
+  "locations": [],
+  "tenants": [],
+  "device_roles": [
+    {"id": 1, "name": "Leaf", "slug": "leaf"}
+  ],
+  "platforms": [],
+  "device_types": [
+    {"id": 1, "name": "DCS-7050SX3", "slug": "dcs-7050sx3"}
+  ],
+  "virtual_chassis": [],
+  "devices": [
+    {"id": 20, "name": "leaf1", "role": 1, "site": 1, "device_type": 1}
+  ],
+  "interfaces": [
+    {"id": 201, "device": 20, "name": "Ethernet1", "type": "10gbase-x-sfpp"}
+  ],
+  "cable_paths": [],
+  "circuits": [],
+  "circuit_terminations": [],
+  "provider_networks": []
+}

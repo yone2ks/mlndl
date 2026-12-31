@@ -1,0 +1,66 @@
+# p4.report.yaml — anycast gateway の判定の境界の報告
+#
+# (a) 陽性だけ anycast_gateway に写し、他は捨てて報告する。
+# (b) ループバックは VTEP の共有アドレスの候補として報告 (写しはしない)。
+
+schema: mlndl-netbox-report/1
+
+items:
+  # ── (a) 陽性: anycast_gateway に写した ──
+  - severity: transformed
+    code: svi.anycast-promoted
+    source: {model: ipam.ipaddress, pks: [1001, 1002]}
+    target: {entity: layer3.interface.gateway_redundancy,
+             ids: [east-leaf-01-vlan100, east-leaf-02-vlan100]}
+    message: >
+      172.16.100.1/24 が 5 条件 (role: anycast × 同じ IP × 同じ VRF × 別機器 ×
+      同じプレフィックス長、ループバック含まず) を満たすので anycast_gateway に写した
+
+  # ── (b) ループバックで当たる: VTEP 共有アドレス候補 ──
+  - severity: dropped
+    code: svi.anycast-on-loopback
+    source: {model: ipam.ipaddress, pks: [1011, 1012]}
+    target: null
+    message: >
+      10.0.100.1/32 の anycast IP がループバック (attaches_to なし) に付いている。
+      anycast_gateway には写さない (SVI ではないため)。VTEP の共有アドレスの可能性があるので、
+      補足の layer2.vteps で結び直すと EVPN の VTEP として機能する。アダプターは自分では VTEP を作らない (推定になる)
+
+  # ── (c) vrrp が混じる ──
+  - severity: dropped
+    code: svi.anycast-mixed-roles
+    source: {model: ipam.ipaddress, pks: [1021, 1022]}
+    target: null
+    message: >
+      172.16.200.1/24 の 2 行で role が anycast と vrrp で混じっている。
+      条件 2 (すべての行が role: anycast) に反するので anycast_gateway には写さない。
+      ふつうの SVI の ip として出した。FHRPGroupAssignment が別にあれば VRRP の gateway_redundancy に写る
+
+  # ── (d) vrf が違う ──
+  - severity: dropped
+    code: svi.anycast-vrf-mismatch
+    source: {model: ipam.ipaddress, pks: [1031, 1032]}
+    target: null
+    message: >
+      172.16.30.1/24 の 2 行で vrf が違う (vrf-tenant-a と vrf-tenant-b)。
+      条件 4 (同じ vrf) に反するので anycast_gateway には写さない
+
+  # ── (e) 同じ機器に 2 つ ──
+  - severity: dropped
+    code: svi.anycast-same-device
+    source: {model: ipam.ipaddress, pks: [1041, 1042]}
+    target: null
+    message: >
+      172.16.40.1/24 の 2 行の IF (Vlan400・Vlan401) が同じ機器 (east-leaf-01)。
+      条件 5 (別々の機器) に反するので anycast_gateway には写さない。
+      mlndl 側は SVI 間の IP 重複を検査しないので warning は出ない (Pass B L4 候補)
+
+  # ── (f) プレフィックス長が違う ──
+  - severity: dropped
+    code: svi.anycast-prefix-mismatch
+    source: {model: ipam.ipaddress, pks: [1051, 1052]}
+    target: null
+    message: >
+      172.16.50.1 の 2 行でプレフィックス長が違う (/24 と /23)。
+      条件 6 (同じプレフィックス長) に反するので anycast_gateway には写さない。
+      NetBox のモデリングの誤りの疑いもあるので、補足または NetBox 側の直しを促す

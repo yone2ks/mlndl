@@ -1,0 +1,46 @@
+# b2-separate — VC を 1 ノードに畳むが IF 名が衝突しない (Juniper 風)
+#
+# 入力: b2-separate.netbox.json
+#
+# S6 の規約 (ADR-0032 D6):
+#   - ノード id: VC.name の slug → 無ければ master.name の slug → 無ければ止める
+#     今回は VC.name = "acc-01" があるので slug "acc-01" を使う
+#   - IF の id: <vc-node-id>-<normalized-if-name>
+#   - IF の name: NetBox のメンバー別の IF 名のまま (ge-0/0/0 と ge-1/0/0)
+#   - 衝突なし: fpc 位置が IF 名に入っているので (node, name) の重複は起きない
+#
+# 想定: valid
+#
+# アダプター報告:
+#   inferred: なし
+#   dropped: なし
+#   out_of_scope: なし
+#   fatal: なし
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-b2-separate
+  description: Pass B b2-separate — VC で IF 名が衝突しない機器の畳み方
+  network_types: [l1-physical]
+  netbox:
+    source_refs:
+      acc-01:
+        - {type: dcim.virtualchassis, pk: 1}
+        - {type: dcim.device, pk: 2, note: "master, vc_position 0"}
+        - {type: dcim.device, pk: 3, note: "member, vc_position 1"}
+
+layer1:
+  nodes:
+    - {id: acc-01, name: acc-01, role: access, implementation: physical,
+       device_type: juniper-junos, labels: {site: east-acc}}
+
+  interfaces:
+    # master (device PK 2, vc_position 0)
+    - {id: acc-01-ge-0-0-0, node: acc-01, name: ge-0/0/0}
+    - {id: acc-01-ge-0-0-1, node: acc-01, name: ge-0/0/1}
+    - {id: acc-01-lo0,      node: acc-01, name: lo0}
+
+    # member (device PK 3, vc_position 1)
+    - {id: acc-01-ge-1-0-0, node: acc-01, name: ge-1/0/0}
+    - {id: acc-01-ge-1-0-1, node: acc-01, name: ge-1/0/1}

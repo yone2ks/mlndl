@@ -1,0 +1,9 @@
+# 名前のない Device (pk=106) に名前を与える。
+# 区画名の口 (layer1.nodes の全置換) では、まだ id がないので指せない。netbox: 区画の
+# device_names でだけ指せる。
+supplement_version: "mlndl-netbox-supplement/1"
+
+netbox:
+  device_names:
+    - target: {model: dcim.device, pk: 106}
+      name: app-server-1

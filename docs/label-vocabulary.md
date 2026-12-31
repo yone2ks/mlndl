@@ -43,7 +43,7 @@
 | `az` | Availability Zone。電源・冷却・建屋の障害単位 | `ap-northeast-1a` | クラウド・オンプレ共通。AZ ⊇ 複数 pod が一般的 |
 | `pod` | Clos ファブリックの増設単位 (Cisco PoD = Point of Delivery) | `pod-tokyo` | IS-IS / underlay BGP が pod 内で完結する。**Kubernetes Pod ではない** |
 | `rack` | 物理ラック。ToR 障害・ラック電源の単位 | `rack-a01` | |
-| `site` | 物理拠点 / データセンター建屋 | `tokyo` | DCI をまたぐ単位。値はサイトの名前をそのまま書く (`site-tokyo` としない)。図のサイトの枠にも使う。両端のノードの `site` が違うリンクがサイト間のリンク。事業者網の箱には付けない ([ADR-0017](decisions/0017-sites-and-wan.md) D1) |
+| `site` | 物理拠点 / データセンター建屋 | `tokyo` / `tokyo-dc` | DCI をまたぐ単位。値はサイトの名前をそのまま書く (`site-tokyo` としない)。図のサイトの枠にも使う。両端のノードの `site` が違うリンクがサイト間のリンク。事業者網の箱には付けない ([ADR-0017](decisions/0017-sites-and-wan.md) D1)。NetBox のアダプターを通すと NetBox の Site の slug (`tokyo-dc`) になる。同じトポロジーで slug と手書きの名前を混ぜない ([ADR-0031](decisions/0031-netbox-adapter-contract.md)) |
 | `region` | 地理リージョン | `ap-northeast-1` | クラウドのリージョン境界 |
 
 ### 管理軸 (management axis)
@@ -52,11 +52,31 @@
 
 | キー | 意味 | 値の例 |
 |------|------|--------|
-| `tenant` | テナント (管理・課金の単位) | `acme` |
+| `tenant` | テナント (管理・課金・所有の単位)。VRF とは別の軸 (下の「`tenant` と VRF」) | `acme` |
 | `env` | 環境区分 | `prod` / `stg` / `dev` |
 | `stage` | デプロイ段階 | `canary` / `ga` |
 | `owner` | 責任チーム | `net-infra` |
 | `cost-center` | コストセンター | `eng-platform` |
+| `cluster` | ハイパーバイザのクラスタ (VM が vMotion / HA で移れる範囲)。ホストに書き、VM には書かない (VM のクラスタは `attaches_to` のホストから分かる) | `prod` |
+
+#### `tenant` と VRF
+
+`tenant` は「誰のものか」(所有・課金の単位)、VRF は「どのルーターのどの経路表か」(転送の実体) で、別の軸です。
+1 対 1 になるとは限りません。
+
+- 1 つのテナントが複数の VRF を持つ (本番と開発、DMZ と内部)
+- 1 つの VRF を複数のテナントで使う (小さなテナントを相乗りさせる VRF、共用のサービスの VRF)
+- L2 だけのテナント (VRF を持たない)
+- VM やサーバーは VRF を持たなくても (自分の default のルーティング表だけでも)、テナントは持つ
+
+書き方の指針:
+
+- `tenant` はテナントのものである機器 (VM・サーバー・テナント専用の FW など) に書きます。
+  ESXi・vSwitch・leaf のような共用の基盤には書きません (1 台に 2 つのテナントが載るので、値が 1 つの `labels` では書けません)
+- 値は VRF の id と字面をそろえないでください (`tenant: tenant-a` と `vrf-tenant-a`)。`labels` の値は参照ではない
+  ([ADR-0009](decisions/0009-membership-orthogonality.md)) のに、VRF を指しているように読めます。会社や部署の名前 (`a-company`) にします
+- テナントのネットワークの範囲 (VRF のルーター・VLAN・ゲートウェイの先の機器) は、`tenant` ではなく VRF と参照から導きます。
+  ndl-viz では VRF のバッジを押すと、その VRF の IF を持つ機器・VLAN と、その VLAN の先の VM・サーバーまで出ます
 
 ---
 
@@ -78,9 +98,13 @@
 | 状況 | ndl-viz の動作 |
 |------|---------------|
 | `site` がある | 同じ値のノードを 1 つの枠にまとめ、値を枠の名前にする。`site` のないノードには枠を出さない |
-| 推奨軸名のキーがある | 軸別のフィルタ・色分けを既定で提供 |
-| 推奨軸名にないキー (例: `ticket`) | フィルタ候補として列挙するが既定スタイルは適用しない |
+| `rack` がある | サイトの中の各段 (spine・leaf などの段) で、同じ `rack` のノードを隣どうしに並べる。ラックの左右の順は全部の段で同じ。ラックの縦の帯は作らない |
+| `site` 以外のキーがある | 凡例の「枠」で軸を 1 つ選ぶと、値ごとに色を変えた破線の枠で囲む。候補は推奨軸名を先に、推奨軸名にないキー (例: `ticket`) も名前の順に出す |
+| 検索欄に `key:value` | その軸の値が当たるノードを強調する。キーと値は候補に出す |
+| 障害軸 (`site` / `region` / `az` / `pod` / `rack`) と `cluster` | ホストの値を、`attaches_to` で載るノード (vSwitch・VM) に広げて枠と検索に使う (`site` の枠は、載るノードをホストの下に置くので広げなくても同じ)。載るノード自身に値があればそちらを使う。管理軸 (`tenant` など) は広げない (1 台のホストに別のテナントの VM が載ることがある) |
 | `labels` 未設定 | 何もしない。警告は出さない |
+
+値を載るノードに広げるのは ndl-viz の表示の解釈です。mlndl コアは `labels` を広げず、`validate()` も広げた値を見ません。
 
 **重要**: `labels` は注釈側構成子のため、**下流ツールは特定のキーの存在を前提にできません。**
 `az` でグループ分けする実装は、`availability_zone` と書かれたトポロジーでは効きません。

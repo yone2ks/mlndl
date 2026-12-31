@@ -1,0 +1,84 @@
+# p2 — VC の畳み方 2 ケースの変換結果
+#
+# 想定: valid
+#
+# 入力:
+#   - p2.netbox.json
+#   - p2-supplement.yaml (vc_unfold: [leaf-pair-01])
+#
+# (A) acc-01: 1 ノードに畳む (VC.name "acc-01" を slug 化 → id: acc-01)
+#   - mgmt0 が両メンバーにある → name が (acc-01, mgmt0) で衝突 → <name>-member<vc_position> に改名
+#     (acc-01-mgmt0-member0 / acc-01-mgmt0-member1)
+#   - Gi1/0/* と Gi2/0/* は member 番号が IF 名に入っているので衝突なし → そのまま
+#   - stack cable (NetBox Cable 1) は L1 リンクにしない (VC 内のケーブル)
+#
+# (B) leaf-pair-01: 補足の vc_unfold で畳まない → メンバーを別々のノードとして出す
+#   - ノード id は device.name の slug (leaf-pair-01-l1 / leaf-pair-01-l2)
+#   - メンバー間の Cable 2 は VC 畳みでないのでふつうの L1 リンクにする (peer-link)
+#
+# labels.site は Site.slug = "eacc"。meta.netbox.sites に slug→name。
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-p2
+  description: Pass C p2 — VC の畳み方 (畳む VC と vc_unfold で畳まない VC)
+  network_types: [l1-physical, l3-unicast]
+  netbox:
+    sites:
+      eacc: East Access
+    source_refs:
+      acc-01:
+        - {model: dcim.virtualchassis, pk: 1}
+        - {model: dcim.device, pk: 1, note: "master, vc_position 0"}
+        - {model: dcim.device, pk: 2, note: "member, vc_position 1"}
+      acc-01-mgmt0-member0: [{model: dcim.interface, pk: 101}]
+      acc-01-mgmt0-member1: [{model: dcim.interface, pk: 201}]
+      acc-01-gigabitethernet1-0-1: [{model: dcim.interface, pk: 102}]
+      acc-01-gigabitethernet2-0-1: [{model: dcim.interface, pk: 202}]
+      # vc_unfold の VC: メンバー devices はそれぞれ別の node になる (VC の PK は参考として付けない)
+      leaf-pair-01-l1: [{model: dcim.device, pk: 3}]
+      leaf-pair-01-l2: [{model: dcim.device, pk: 4}]
+
+layer1:
+  nodes:
+    # (A) VC を畳んだ 1 ノード。master の platform / site を採る
+    - {id: acc-01, name: acc-01, role: access, implementation: physical,
+       device_type: cisco-ios, labels: {site: eacc}}
+
+    # (B) vc_unfold の 2 ノード。device ごとに別の node
+    - {id: leaf-pair-01-l1, name: leaf-pair-01-l1, role: leaf, implementation: physical,
+       device_type: arista-eos, labels: {site: eacc}}
+    - {id: leaf-pair-01-l2, name: leaf-pair-01-l2, role: leaf, implementation: physical,
+       device_type: arista-eos, labels: {site: eacc}}
+
+  interfaces:
+    # (A) acc-01 の IF。mgmt0 は衝突 → rename。Gi は衝突なし
+    - {id: acc-01-mgmt0-member0, node: acc-01, name: mgmt0-member0,
+       description: "VC rename: original name mgmt0 (vc_position 0)"}
+    - {id: acc-01-mgmt0-member1, node: acc-01, name: mgmt0-member1,
+       description: "VC rename: original name mgmt0 (vc_position 1)"}
+    - {id: acc-01-gigabitethernet1-0-1,  node: acc-01, name: GigabitEthernet1/0/1}
+    - {id: acc-01-gigabitethernet1-0-48, node: acc-01, name: GigabitEthernet1/0/48}
+    - {id: acc-01-gigabitethernet2-0-1,  node: acc-01, name: GigabitEthernet2/0/1}
+    - {id: acc-01-gigabitethernet2-0-48, node: acc-01, name: GigabitEthernet2/0/48}
+
+    # (B) leaf-pair-* の IF (Loopback0 は L3 のみで L1 IF は作らない)
+    - {id: leaf-pair-01-l1-ethernet1, node: leaf-pair-01-l1, name: Ethernet1}
+    - {id: leaf-pair-01-l2-ethernet1, node: leaf-pair-01-l2, name: Ethernet1}
+
+  links:
+    # (A) のスタックケーブルは L1 リンクにしない
+    # (B) の peer-link はふつうの L1 リンクにする
+    - id: link-leaf-pair-01-peer
+      endpoints: [leaf-pair-01-l1-ethernet1, leaf-pair-01-l2-ethernet1]
+      link_speed: 25G
+      link_role: peer-link
+
+layer3:
+  interfaces:
+    - {id: acc-01-mgmt0-member0-l3, node: acc-01, name: mgmt0-member0,
+       attaches_to: {interface: acc-01-mgmt0-member0}, ip: 192.0.2.11/24}
+
+    - {id: leaf-pair-01-l1-lo, node: leaf-pair-01-l1, name: Loopback0, ip: 10.0.0.31/32}
+    - {id: leaf-pair-01-l2-lo, node: leaf-pair-01-l2, name: Loopback0, ip: 10.0.0.32/32}

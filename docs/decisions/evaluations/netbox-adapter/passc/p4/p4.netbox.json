@@ -1,0 +1,105 @@
+{
+  "_comment": [
+    "p4 — anycast gateway の判定の境界",
+    "",
+    "anycast_gateway に写す条件 (Pass B §2 の 8):",
+    "  (1) 同じアドレスの IPAddress の行が 2 つ以上",
+    "  (2) すべて role: anycast",
+    "  (3) ループバック (attaches_to なし) を含まない",
+    "  (4) 同じ vrf",
+    "  (5) 別々の機器",
+    "  (6) 同じプレフィックス長",
+    "",
+    "境界のケース:",
+    "  (a) 陽性: 5 条件すべて満たす (172.16.100.1/24 の 2 leaf SVI)",
+    "  (b) ループバックで当たる (10.0.100.1/32 の 2 leaf lo) → VTEP の共有アドレス候補として報告",
+    "  (c) vrrp が混じる (172.16.200.1 の 2 IF で role が anycast と vrrp で違う)",
+    "  (d) vrf が違う (172.16.30.1/24 の 2 leaf SVI で片方 vrf-a, 片方 vrf-b)",
+    "  (e) 同じ機器に 2 つ (172.16.40.1/24 の 2 SVI が同じ leaf 上)",
+    "  (f) プレフィックス長が違う (172.16.50.1/24 と 172.16.50.1/23)",
+    "",
+    "(a) だけが anycast_gateway に写り、残りはふつうの SVI の ip として出す (または捨てる) + 報告。",
+    "mlndl 側は SVI 間の IP 重複を検査しないので、warning は出ない (Pass B L4 候補の裏付け)。"
+  ],
+
+  "sites": [{"id": 1, "name": "East Fabric", "slug": "east"}],
+
+  "device_roles": [{"id": 1, "slug": "leaf"}],
+  "platforms":    [{"id": 1, "slug": "arista-eos"}],
+
+  "devices": [
+    {"id": 1, "name": "east-leaf-01", "role": 1, "site": 1, "platform": 1},
+    {"id": 2, "name": "east-leaf-02", "role": 1, "site": 1, "platform": 1}
+  ],
+
+  "vrfs": [
+    {"id": 1, "name": "tenant-a", "rd": "65001:100",
+     "import_targets": [{"name": "65001:100"}], "export_targets": [{"name": "65001:100"}]},
+    {"id": 2, "name": "tenant-b", "rd": "65001:200",
+     "import_targets": [{"name": "65001:200"}], "export_targets": [{"name": "65001:200"}]}
+  ],
+
+  "vlans": [
+    {"id": 10, "vid": 100, "name": "pass-anycast", "site": 1},
+    {"id": 11, "vid": 200, "name": "mixed-roles",  "site": 1},
+    {"id": 12, "vid": 300, "name": "different-vrf", "site": 1},
+    {"id": 13, "vid": 400, "name": "same-device-a", "site": 1},
+    {"id": 14, "vid": 401, "name": "same-device-b", "site": 1},
+    {"id": 15, "vid": 500, "name": "prefix-mismatch", "site": 1}
+  ],
+
+  "interfaces": [
+    {"id": 101, "device": 1, "name": "Loopback0", "type": "virtual"},
+    {"id": 110, "device": 1, "name": "Vlan100", "type": "virtual"},
+    {"id": 111, "device": 1, "name": "Vlan200", "type": "virtual"},
+    {"id": 112, "device": 1, "name": "Vlan300", "type": "virtual"},
+    {"id": 113, "device": 1, "name": "Vlan400", "type": "virtual"},
+    {"id": 114, "device": 1, "name": "Vlan401", "type": "virtual",
+     "_note": "同じ機器 (east-leaf-01) 上の 2 つ目の SVI。172.16.40.1/24 を共有"},
+    {"id": 115, "device": 1, "name": "Vlan500", "type": "virtual"},
+
+    {"id": 201, "device": 2, "name": "Loopback0", "type": "virtual"},
+    {"id": 210, "device": 2, "name": "Vlan100", "type": "virtual"},
+    {"id": 211, "device": 2, "name": "Vlan200", "type": "virtual"},
+    {"id": 212, "device": 2, "name": "Vlan300", "type": "virtual"},
+    {"id": 215, "device": 2, "name": "Vlan500", "type": "virtual"}
+  ],
+
+  "ip_addresses": [
+    {"_comment": "(a) 陽性: 5 条件すべて満たす",
+     "id": 1001, "address": "172.16.100.1/24", "assigned_object_type": "dcim.interface",
+     "assigned_object_id": 110, "role": "anycast", "vrf": 1},
+    {"id": 1002, "address": "172.16.100.1/24", "assigned_object_type": "dcim.interface",
+     "assigned_object_id": 210, "role": "anycast", "vrf": 1},
+
+    {"_comment": "(b) ループバックで当たる (attaches_to なしのループバック = L3 IF の基盤なし)",
+     "id": 1011, "address": "10.0.100.1/32", "assigned_object_type": "dcim.interface",
+     "assigned_object_id": 101, "role": "anycast"},
+    {"id": 1012, "address": "10.0.100.1/32", "assigned_object_type": "dcim.interface",
+     "assigned_object_id": 201, "role": "anycast"},
+
+    {"_comment": "(c) vrrp が混じる: 1 つ目は anycast、2 つ目は vrrp。混在は 2 条件に反する",
+     "id": 1021, "address": "172.16.200.1/24", "assigned_object_type": "dcim.interface",
+     "assigned_object_id": 111, "role": "anycast", "vrf": 1},
+    {"id": 1022, "address": "172.16.200.1/24", "assigned_object_type": "dcim.interface",
+     "assigned_object_id": 211, "role": "vrrp",    "vrf": 1},
+
+    {"_comment": "(d) vrf が違う: 片方 vrf-a, 片方 vrf-b。4 条件に反する",
+     "id": 1031, "address": "172.16.30.1/24", "assigned_object_type": "dcim.interface",
+     "assigned_object_id": 112, "role": "anycast", "vrf": 1},
+    {"id": 1032, "address": "172.16.30.1/24", "assigned_object_type": "dcim.interface",
+     "assigned_object_id": 212, "role": "anycast", "vrf": 2},
+
+    {"_comment": "(e) 同じ機器に 2 つ: east-leaf-01 の 2 SVI。5 条件 (別々の機器) に反する",
+     "id": 1041, "address": "172.16.40.1/24", "assigned_object_type": "dcim.interface",
+     "assigned_object_id": 113, "role": "anycast", "vrf": 1},
+    {"id": 1042, "address": "172.16.40.1/24", "assigned_object_type": "dcim.interface",
+     "assigned_object_id": 114, "role": "anycast", "vrf": 1},
+
+    {"_comment": "(f) プレフィックス長が違う: 1 つ目 /24, 2 つ目 /23。6 条件に反する",
+     "id": 1051, "address": "172.16.50.1/24", "assigned_object_type": "dcim.interface",
+     "assigned_object_id": 115, "role": "anycast", "vrf": 1},
+    {"id": 1052, "address": "172.16.50.1/23", "assigned_object_type": "dcim.interface",
+     "assigned_object_id": 215, "role": "anycast", "vrf": 1}
+  ]
+}

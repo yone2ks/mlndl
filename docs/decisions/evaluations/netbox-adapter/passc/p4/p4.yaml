@@ -1,0 +1,102 @@
+# p4 — anycast gateway の判定の境界
+#
+# 想定: valid
+#
+# 入力: p4.netbox.json
+# (SVI の attaches_to は svi_bindings の補足で埋めた前提で書く。別ファイルは省略)
+#
+# 判定の結果:
+#   (a) 172.16.100.1/24: 5 条件すべて満たす → gateway_redundancy: [{mode: anycast_gateway}]
+#   (b) 10.0.100.1/32:   ループバック → anycast_gateway に写さず、VTEP 共有アドレス候補として報告
+#                         (loopback の L3 IF に ip をふつうに載せる。VTEP の作成はこの見本では省略)
+#   (c) 172.16.200.1/24: vrrp が混じる → anycast_gateway に写さず、各 SVI に ip をふつうに載せる
+#   (d) 172.16.30.1/24:  vrf が違う → 2 SVI がそれぞれ別の vrf でふつうの ip を持つ
+#   (e) 172.16.40.1/24:  同じ機器に 2 つ → 1 台の leaf-01 に 2 SVI。mlndl の重複は検査しない
+#                         (同じ node・同じ name でもないので (node, name) の一意性は通る)
+#   (f) 172.16.50.1/24 と 172.16.50.1/23: プレフィックス長が違う → それぞれふつうの ip
+#
+# mlndl 側は SVI 間の IP 重複を検査しないので、(c)〜(f) は何も warning が出ない
+# (Pass B L4 の別 ADR 候補の実データ根拠)
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-p4
+  description: Pass C p4 — anycast gateway の判定の境界 (5 ケース + 陽性 1 ケース)
+  network_types: [l1-physical, l3-unicast]
+  netbox:
+    sites:
+      east: East Fabric
+    source_refs:
+      # (a) 陽性の 2 SVI は anycast_gateway に写した
+      east-leaf-01-vlan100:
+        - {model: dcim.interface, pk: 110}
+        - {model: ipam.ipaddress, pk: 1001}
+      east-leaf-02-vlan100:
+        - {model: dcim.interface, pk: 210}
+        - {model: ipam.ipaddress, pk: 1002}
+
+layer1:
+  nodes:
+    - {id: east-leaf-01, name: east-leaf-01, role: leaf, implementation: physical,
+       device_type: arista-eos, labels: {site: east}}
+    - {id: east-leaf-02, name: east-leaf-02, role: leaf, implementation: physical,
+       device_type: arista-eos, labels: {site: east}}
+
+layer2:
+  vlans:
+    - {id: vlan-100, vlan_id: 100, name: pass-anycast}
+    - {id: vlan-200, vlan_id: 200, name: mixed-roles}
+    - {id: vlan-300, vlan_id: 300, name: different-vrf}
+    - {id: vlan-400, vlan_id: 400, name: same-device-a}
+    - {id: vlan-401, vlan_id: 401, name: same-device-b}
+    - {id: vlan-500, vlan_id: 500, name: prefix-mismatch}
+
+layer3:
+  vrfs:
+    - {id: vrf-default}
+    - {id: vrf-tenant-a, rd: "65001:100",
+       route_targets: {import: ["65001:100"], export: ["65001:100"]}}
+    - {id: vrf-tenant-b, rd: "65001:200",
+       route_targets: {import: ["65001:200"], export: ["65001:200"]}}
+
+  interfaces:
+    # ── ループバック ((b) の候補) ──
+    - {id: east-leaf-01-lo, node: east-leaf-01, name: Loopback0, ip: 10.0.100.1/32,
+       description: "role: anycast IP on loopback (candidate for VTEP shared address, see p4.report.yaml)"}
+    - {id: east-leaf-02-lo, node: east-leaf-02, name: Loopback0, ip: 10.0.100.1/32,
+       description: "role: anycast IP on loopback (candidate for VTEP shared address)"}
+
+    # ── (a) 陽性 — anycast_gateway に写した ──
+    - {id: east-leaf-01-vlan100, node: east-leaf-01, name: Vlan100,
+       attaches_to: {vlan: vlan-100}, ip: 172.16.100.1/24, vrf: vrf-tenant-a,
+       gateway_redundancy: [{mode: anycast_gateway}]}
+    - {id: east-leaf-02-vlan100, node: east-leaf-02, name: Vlan100,
+       attaches_to: {vlan: vlan-100}, ip: 172.16.100.1/24, vrf: vrf-tenant-a,
+       gateway_redundancy: [{mode: anycast_gateway}]}
+
+    # ── (c) vrrp が混じる — ふつうの SVI として出した ──
+    - {id: east-leaf-01-vlan200, node: east-leaf-01, name: Vlan200,
+       attaches_to: {vlan: vlan-200}, ip: 172.16.200.1/24, vrf: vrf-tenant-a}
+    - {id: east-leaf-02-vlan200, node: east-leaf-02, name: Vlan200,
+       attaches_to: {vlan: vlan-200}, ip: 172.16.200.1/24, vrf: vrf-tenant-a,
+       description: "role: vrrp on NetBox (VIP). No FHRPGroupAssignment here, so no gateway_redundancy"}
+
+    # ── (d) vrf が違う ──
+    - {id: east-leaf-01-vlan300, node: east-leaf-01, name: Vlan300,
+       attaches_to: {vlan: vlan-300}, ip: 172.16.30.1/24, vrf: vrf-tenant-a}
+    - {id: east-leaf-02-vlan300, node: east-leaf-02, name: Vlan300,
+       attaches_to: {vlan: vlan-300}, ip: 172.16.30.1/24, vrf: vrf-tenant-b}
+
+    # ── (e) 同じ機器に 2 つ ──
+    - {id: east-leaf-01-vlan400, node: east-leaf-01, name: Vlan400,
+       attaches_to: {vlan: vlan-400}, ip: 172.16.40.1/24, vrf: vrf-tenant-a}
+    - {id: east-leaf-01-vlan401, node: east-leaf-01, name: Vlan401,
+       attaches_to: {vlan: vlan-401}, ip: 172.16.40.1/24, vrf: vrf-tenant-a,
+       description: "同じ node に 172.16.40.1/24 の SVI が 2 つ (別の VLAN)"}
+
+    # ── (f) プレフィックス長が違う ──
+    - {id: east-leaf-01-vlan500, node: east-leaf-01, name: Vlan500,
+       attaches_to: {vlan: vlan-500}, ip: 172.16.50.1/24, vrf: vrf-tenant-a}
+    - {id: east-leaf-02-vlan500, node: east-leaf-02, name: Vlan500,
+       attaches_to: {vlan: vlan-500}, ip: 172.16.50.1/23, vrf: vrf-tenant-a}

@@ -15,6 +15,7 @@ CANONICAL_ROLES: frozenset[str] = frozenset({
     "load-balancer",
     "hypervisor",
     "management",
+    "vswitch",      # ADR-0030 D8
 })
 
 # ---------------------------------------------------------------------------
@@ -39,6 +40,7 @@ MANAGEMENT_AXIS_LABEL_KEYS: frozenset[str] = frozenset({
     "stage",
     "owner",
     "cost-center",
+    "cluster",      # ADR-0030 D10
 })
 
 RECOMMENDED_LABEL_KEYS: frozenset[str] = (

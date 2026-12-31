@@ -1,0 +1,85 @@
+# b6-supplement.yaml — S1 の補足 YAML の具体例
+#
+# ADR-0031 D8 案 C の形:
+#   - 本線は mlndl と同じ区画名 (layer1.ethernet_segments / layer1.nodes (vSwitch) / layer2.vteps / layer2.vxlans / layer3.vrfs / layer3.interfaces)
+#   - SVI の結び付きとサブ IF のタグだけ専用の形 (netbox.svi_bindings / netbox.subinterface_tags)
+#
+# 合成の規則 (ADR-0031 D8):
+#   1. 同じ id を NetBox 由来・補足の両方が作る場合は補足で全置換 (NetBox 由来の該当エントリを捨てて差し替え)
+#   2. 同じ NetBox PK に補足が 2 つ付くと error
+#   3. 補足が参照する NetBox PK が IR にないと error
+#
+# この補足で埋めるもの:
+#   - layer1.ethernet_segments (MLAG)
+#   - layer1.nodes (vSwitch) + layer1.interfaces (vSwitch のポート・アップリンク) + layer1.links (仮想の線)
+#   - layer2.vteps
+#   - layer2.vxlans (L2VNI の vteps と L3VNI)
+#   - layer3.vrfs (vrf-tenant-a に l3vni を足す → 全置換)
+#   - layer3.interfaces (SVI の 2 つを anycast_gateway 版に全置換、新規のループバック VTEP source は追加)
+#   - netbox.svi_bindings (SVI 結び付き専用)
+
+ndl_version: "1.0"
+
+# -- 専用形の補足 (NetBox の PK で引く) --
+netbox:
+  svi_bindings:
+    - interface: {model: dcim.interface, pk: 211}
+      vlan: vlan-100
+    - interface: {model: dcim.interface, pk: 311}
+      vlan: vlan-100
+
+  subinterface_tags: []
+
+# -- mlndl と同じ区画名で書く補足 (全置換) --
+layer1:
+  nodes:
+    # vSwitch (ADR-0030; implementation は書かない)
+    - {id: vsw-east-esxi-01, role: vswitch, attaches_to: east-esxi-01}
+
+  interfaces:
+    # vSwitch のアップリンク (vmnic に {interface:} で載る)
+    - {id: vsw-east-esxi-01-uplink0, node: vsw-east-esxi-01, name: uplink0, attaches_to: {interface: east-esxi-01-vmnic0}}
+    - {id: vsw-east-esxi-01-uplink1, node: vsw-east-esxi-01, name: uplink1, attaches_to: {interface: east-esxi-01-vmnic1}}
+
+    # vSwitch 上の VM 向けポート (id にホスト名を入れない — ADR-0030 D10)
+    - {id: port-vm-app-01-eth0, node: vsw-east-esxi-01, name: vm-app-01.eth0}
+
+  links:
+    # 仮想の線 (vNIC と vSwitch のポート)
+    - {id: link-vm-app-01-eth0-vsw, endpoints: [vm-app-01-eth0, port-vm-app-01-eth0]}
+
+  ethernet_segments:
+    - id: es-east-esxi-01
+      members: [{lag: lag-east-leaf-01-bond1}, {lag: lag-east-leaf-02-bond1}]
+      # redundancy_mode は書かない (ADR-0028 D4)
+
+layer2:
+  # VLAN のポートは ES に 1 行で書き直す (全置換)
+  vlans:
+    - {id: vlan-100, vlan_id: 100, name: app,
+       access_ports: [{ethernet_segment: es-east-esxi-01}, {interface: port-vm-app-01-eth0}]}
+
+  vteps:
+    - {id: vtep-east-leaf-01-02,
+       sources: [east-leaf-01-lo, east-leaf-02-lo],
+       address: 10.0.100.1/32,
+       description: "anycast shared address between east-leaf-01/02"}
+
+  vxlans:
+    - {id: vni-10100, type: l2vni, vni: 10100, vlans: [vlan-100], vteps: [vtep-east-leaf-01-02]}
+    - {id: vni-50001, type: l3vni, vni: 50001, vrf: vrf-tenant-a, irb_mode: symmetric}
+
+layer3:
+  vrfs:
+    # 全置換: NetBox 由来の vrf-tenant-a を補足のエントリに差し替える (l3vni を足す)
+    - {id: vrf-tenant-a, rd: "65001:100", l3vni: vni-50001,
+       route_targets: {import: ["65001:100"], export: ["65001:100"]}}
+
+  interfaces:
+    # SVI は全置換で attaches_to + anycast_gateway を足した版に差し替える
+    - {id: east-leaf-01-vlan100, node: east-leaf-01, name: vlan100,
+       attaches_to: {vlan: vlan-100}, ip: 172.16.100.1/24, vrf: vrf-tenant-a,
+       gateway_redundancy: [{mode: anycast_gateway}]}
+    - {id: east-leaf-02-vlan100, node: east-leaf-02, name: vlan100,
+       attaches_to: {vlan: vlan-100}, ip: 172.16.100.1/24, vrf: vrf-tenant-a,
+       gateway_redundancy: [{mode: anycast_gateway}]}

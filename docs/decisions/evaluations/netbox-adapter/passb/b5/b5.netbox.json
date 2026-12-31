@@ -1,0 +1,46 @@
+{
+  "_comment": [
+    "b5 — SVI の補足 (S1)。NetBox には SVI と VLAN の公式関係がないので、",
+    "補足なしだと mlndl の `attaches_to` が決まらない。",
+    "",
+    "2 通りを書く:",
+    "  - b5-core-only.yaml: 補足なし。SVI は attaches_to のない L3 IF になる (mlndl の",
+    "    『SVI の紐づけ忘れ』warning の対象になる予想)",
+    "  - b5-supplemented.yaml: 補足で SVI binding を足して valid にする"
+  ],
+
+  "sites": [{"id": 1, "name": "East Fabric", "slug": "east"}],
+
+  "device_roles": [{"id": 1, "slug": "leaf"}],
+  "platforms":    [{"id": 1, "slug": "cumulus-linux"}],
+
+  "devices": [
+    {"id": 1, "name": "east-leaf-01", "role": 1, "site": 1, "platform": 1},
+    {"id": 2, "name": "east-leaf-02", "role": 1, "site": 1, "platform": 1}
+  ],
+
+  "vrfs": [
+    {"id": 1, "name": "tenant-a", "rd": "65001:100",
+     "import_targets": [{"name": "65001:100"}], "export_targets": [{"name": "65001:100"}]}
+  ],
+
+  "vlans": [
+    {"id": 10, "vid": 100, "name": "app", "site": 1}
+  ],
+
+  "interfaces": [
+    {"id": 101, "device": 1, "name": "swp1", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "mode": "access", "untagged_vlan": 10},
+    {"id": 110, "device": 1, "name": "vlan100", "type": "virtual",
+     "_note": "SVI だが VLAN との公式関係は NetBox のコアにない。untagged_vlan 等のヒントも載せない"},
+
+    {"id": 201, "device": 2, "name": "swp1", "type": "25gbase-x-sfp28", "speed": 25000000,
+     "mode": "access", "untagged_vlan": 10},
+    {"id": 210, "device": 2, "name": "vlan100", "type": "virtual"}
+  ],
+
+  "ip_addresses": [
+    {"id": 1010, "address": "172.16.100.11/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 110, "vrf": 1},
+    {"id": 1020, "address": "172.16.100.12/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 210, "vrf": 1}
+  ]
+}

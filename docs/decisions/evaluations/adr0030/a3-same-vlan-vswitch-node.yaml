@@ -1,0 +1,51 @@
+ndl_version: "1.0"
+
+# ADR-0030 Pass A の試し書き a3: a2 と同じ構成を、vSwitch を L1 ノードにして書く (案 N、アップリンクは (b))
+#
+# 結果: 通る。vlan-10 のポートは vsw-x-int に、vlan-10-dmz のポートは vsw-x-dmz にあり、機器が別なので
+#       「同じ機器で同じ vlan_id の VLAN は 1 つ」(ADR-0026 D4) に当たらない。ホスト esxi-x は VLAN のポートを持たない
+
+meta:
+  name: same-vlan-two-domains-vswitch-node
+
+layer1:
+  nodes:
+    - { id: tor1, role: leaf, implementation: physical }
+    - { id: dmz-sw1, role: leaf, implementation: physical }
+    - { id: esxi-x, role: hypervisor, implementation: physical }
+    - { id: vsw-x-int, role: vswitch, attaches_to: esxi-x }
+    - { id: vsw-x-dmz, role: vswitch, attaches_to: esxi-x }
+    - { id: vm-int, role: server, implementation: vm, attaches_to: esxi-x }
+    - { id: vm-dmz, role: server, implementation: vm, attaches_to: esxi-x }
+  interfaces:
+    - { id: tor1-swp1, node: tor1, name: swp1 }
+    - { id: dmz-sw1-eth1, node: dmz-sw1, name: eth1 }
+    - { id: esxi-x-vmnic0, node: esxi-x, name: vmnic0 }
+    - { id: esxi-x-vmnic1, node: esxi-x, name: vmnic1 }
+    - { id: vsw-x-int-up0, node: vsw-x-int, name: uplink0, attaches_to: {interface: esxi-x-vmnic0} }
+    - { id: vsw-x-dmz-up0, node: vsw-x-dmz, name: uplink0, attaches_to: {interface: esxi-x-vmnic1} }
+    - { id: vsw-x-int-vm-int, node: vsw-x-int, name: vm-int.eth0 }
+    - { id: vsw-x-dmz-vm-dmz, node: vsw-x-dmz, name: vm-dmz.eth0 }
+    - { id: vm-int-eth0, node: vm-int, name: eth0 }
+    - { id: vm-dmz-eth0, node: vm-dmz, name: eth0 }
+  links:
+    - { id: link-tor1-esxi-x, endpoints: [tor1-swp1, esxi-x-vmnic0] }
+    - { id: link-dmz-sw1-esxi-x, endpoints: [dmz-sw1-eth1, esxi-x-vmnic1] }
+    - { id: link-vm-int, endpoints: [vm-int-eth0, vsw-x-int-vm-int] }
+    - { id: link-vm-dmz, endpoints: [vm-dmz-eth0, vsw-x-dmz-vm-dmz] }
+
+layer2:
+  vlans:
+    - id: vlan-10
+      vlan_id: 10
+      trunk_ports: [{interface: tor1-swp1}, {interface: vsw-x-int-up0}]
+      access_ports: [{interface: vsw-x-int-vm-int}]
+    - id: vlan-10-dmz
+      vlan_id: 10
+      trunk_ports: [{interface: dmz-sw1-eth1}, {interface: vsw-x-dmz-up0}]
+      access_ports: [{interface: vsw-x-dmz-vm-dmz}]
+
+layer3:
+  interfaces:
+    - { id: vm-int-eth0-l3, node: vm-int, name: eth0, attaches_to: {interface: vm-int-eth0}, ip: 10.10.0.21/24 }
+    - { id: vm-dmz-eth0-l3, node: vm-dmz, name: eth0, attaches_to: {interface: vm-dmz-eth0}, ip: 172.16.10.21/24 }

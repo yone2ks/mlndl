@@ -1,0 +1,98 @@
+ndl_version: "1.0"
+
+# ADR-0030 Pass B b2: ESXi 2 台、vSS で LAG を組まない active/standby のチーミング、ToR 2 台 (ES なし)、vmk0 と vmk1
+#
+# 書き方 (ADR-0030 D2-D4):
+#   - 各ホストの vSwitch は 2 本のアップリンクを持つが、LAG は組まない (active/standby 等のチーミング)
+#   - アップリンクを VLAN の trunk_ports に 1 本ずつ書く (ADR-0023 の LAG を使わない構成)
+#   - ToR 側も ES / LAG を組まないので ToR のポートも trunk_ports に 1 本ずつ書く
+#   - vmk0 (管理、vlan-10) と vmk1 (vMotion、vlan-20) は VM と同じ形: ホストの L1 IF + 線 + vSwitch のポート
+
+meta:
+  name: esxi-vss-active-standby
+  network_types: [l1-physical, l2-network, l3-unicast]
+
+layer1:
+  nodes:
+    - { id: tor1, name: ToR-1, role: leaf, implementation: physical }
+    - { id: tor2, name: ToR-2, role: leaf, implementation: physical }
+    - { id: esxi-01, name: ESXi-01, role: hypervisor, implementation: physical }
+    - { id: esxi-02, name: ESXi-02, role: hypervisor, implementation: physical }
+    - { id: vsw-esxi01-vss0, name: vSwitch0, role: vswitch, attaches_to: esxi-01 }
+    - { id: vsw-esxi02-vss0, name: vSwitch0, role: vswitch, attaches_to: esxi-02 }
+
+  interfaces:
+    - { id: tor1-swp1, node: tor1, name: swp1 }
+    - { id: tor1-swp2, node: tor1, name: swp2 }
+    - { id: tor2-swp1, node: tor2, name: swp1 }
+    - { id: tor2-swp2, node: tor2, name: swp2 }
+    # ホストの vmnic (各ホスト 2 本、ToR1 と ToR2 へ)
+    - { id: esxi-01-vmnic0, node: esxi-01, name: vmnic0 }
+    - { id: esxi-01-vmnic1, node: esxi-01, name: vmnic1 }
+    - { id: esxi-02-vmnic0, node: esxi-02, name: vmnic0 }
+    - { id: esxi-02-vmnic1, node: esxi-02, name: vmnic1 }
+    # vSwitch のアップリンク (LAG を組まないので別々の L1 IF のまま)
+    - { id: vsw-esxi01-vss0-up0, node: vsw-esxi01-vss0, name: uplink0, attaches_to: {interface: esxi-01-vmnic0} }
+    - { id: vsw-esxi01-vss0-up1, node: vsw-esxi01-vss0, name: uplink1, attaches_to: {interface: esxi-01-vmnic1} }
+    - { id: vsw-esxi02-vss0-up0, node: vsw-esxi02-vss0, name: uplink0, attaches_to: {interface: esxi-02-vmnic0} }
+    - { id: vsw-esxi02-vss0-up1, node: vsw-esxi02-vss0, name: uplink1, attaches_to: {interface: esxi-02-vmnic1} }
+    # ホストの vmk (vmk0 = 管理、vmk1 = vMotion)
+    - { id: esxi-01-vmk0, node: esxi-01, name: vmk0 }
+    - { id: esxi-01-vmk1, node: esxi-01, name: vmk1 }
+    - { id: esxi-02-vmk0, node: esxi-02, name: vmk0 }
+    - { id: esxi-02-vmk1, node: esxi-02, name: vmk1 }
+    # vSwitch 側の vmk 用のポート
+    - { id: vsw-esxi01-vss0-vmk0, node: vsw-esxi01-vss0, name: vmk0 }
+    - { id: vsw-esxi01-vss0-vmk1, node: vsw-esxi01-vss0, name: vmk1 }
+    - { id: vsw-esxi02-vss0-vmk0, node: vsw-esxi02-vss0, name: vmk0 }
+    - { id: vsw-esxi02-vss0-vmk1, node: vsw-esxi02-vss0, name: vmk1 }
+
+  links:
+    - { id: link-tor1-esxi01, endpoints: [tor1-swp1, esxi-01-vmnic0], link_speed: 10G, link_role: access }
+    - { id: link-tor2-esxi01, endpoints: [tor2-swp1, esxi-01-vmnic1], link_speed: 10G, link_role: access }
+    - { id: link-tor1-esxi02, endpoints: [tor1-swp2, esxi-02-vmnic0], link_speed: 10G, link_role: access }
+    - { id: link-tor2-esxi02, endpoints: [tor2-swp2, esxi-02-vmnic1], link_speed: 10G, link_role: access }
+    # vmk ↔ vSwitch のポート (仮想の線)
+    - { id: link-esxi01-vmk0, endpoints: [esxi-01-vmk0, vsw-esxi01-vss0-vmk0] }
+    - { id: link-esxi01-vmk1, endpoints: [esxi-01-vmk1, vsw-esxi01-vss0-vmk1] }
+    - { id: link-esxi02-vmk0, endpoints: [esxi-02-vmk0, vsw-esxi02-vss0-vmk0] }
+    - { id: link-esxi02-vmk1, endpoints: [esxi-02-vmk1, vsw-esxi02-vss0-vmk1] }
+
+layer2:
+  vlans:
+    - id: vlan-10          # 管理 VLAN (vmk0)
+      vlan_id: 10
+      # LAG も ES も組まないので、ToR 側も vSwitch 側もアップリンクを 1 本ずつ別々に書く
+      trunk_ports:
+        - {interface: tor1-swp1}
+        - {interface: tor2-swp1}
+        - {interface: tor1-swp2}
+        - {interface: tor2-swp2}
+        - {interface: vsw-esxi01-vss0-up0}
+        - {interface: vsw-esxi01-vss0-up1}
+        - {interface: vsw-esxi02-vss0-up0}
+        - {interface: vsw-esxi02-vss0-up1}
+      access_ports:
+        - {interface: vsw-esxi01-vss0-vmk0}
+        - {interface: vsw-esxi02-vss0-vmk0}
+    - id: vlan-20          # vMotion VLAN (vmk1)
+      vlan_id: 20
+      trunk_ports:
+        - {interface: tor1-swp1}
+        - {interface: tor2-swp1}
+        - {interface: tor1-swp2}
+        - {interface: tor2-swp2}
+        - {interface: vsw-esxi01-vss0-up0}
+        - {interface: vsw-esxi01-vss0-up1}
+        - {interface: vsw-esxi02-vss0-up0}
+        - {interface: vsw-esxi02-vss0-up1}
+      access_ports:
+        - {interface: vsw-esxi01-vss0-vmk1}
+        - {interface: vsw-esxi02-vss0-vmk1}
+
+layer3:
+  interfaces:
+    - { id: esxi-01-vmk0-l3, node: esxi-01, name: vmk0, attaches_to: {interface: esxi-01-vmk0}, ip: 10.10.0.11/24 }
+    - { id: esxi-02-vmk0-l3, node: esxi-02, name: vmk0, attaches_to: {interface: esxi-02-vmk0}, ip: 10.10.0.12/24 }
+    - { id: esxi-01-vmk1-l3, node: esxi-01, name: vmk1, attaches_to: {interface: esxi-01-vmk1}, ip: 10.20.0.11/24 }
+    - { id: esxi-02-vmk1-l3, node: esxi-02, name: vmk1, attaches_to: {interface: esxi-02-vmk1}, ip: 10.20.0.12/24 }

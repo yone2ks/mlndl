@@ -1,0 +1,78 @@
+# a3 — NetBox では普通でも mlndl に写すと止まる、または捨てないと valid にならないデータ。
+# それぞれ「どこで止まるか・何を捨てるか」を仮の規則をコメントに書いた
+#
+# 想定: この YAML 自体は valid のつもり。ただし「本当に書きたかった構成」からは捨てた項目がある
+#
+# Pass A に渡す論点: A5 (失敗の扱い)、A7 (NetBox にない情報の与え方)、S1〜S7 (言語の不足)
+
+ndl_version: "1.0"
+
+meta:
+  name: netbox-sample-a3-dropped
+  description: Cases where NetBox data cannot be written cleanly in mlndl, with drops
+  network_types: [l1-physical, l3-unicast]
+
+layer1:
+  nodes:
+    - {id: x-rtr-01, role: core,   implementation: physical, labels: {site: x-dc}}
+    - {id: x-acc-01, role: access, implementation: physical, labels: {site: x-dc}}
+    - {id: x-srv-01, role: server, implementation: physical, labels: {site: x-dc}}
+    # vm-floating は device なし → attaches_to が決まらない。捨てて報告 (A5)。
+    # 案 (b) の cf_mlndl_host か、VM の `labels.cluster` だけ書くか (Realization にならない) の案もある
+
+  interfaces:
+    - {id: x-rtr-01-ge-0-0-0, node: x-rtr-01, name: ge-0/0/0}
+    - {id: x-rtr-01-ge-0-0-1, node: x-rtr-01, name: ge-0/0/1}
+    # ↑ ge-0/0/1 は tagged-all。mlndl には「全 VLAN を通す」の書き方がない (S5 と別)。
+    #   選択肢: (A) 捨てて報告 (B) サイトの全 VLAN を列挙する (B7 のスコープの話で、どの範囲を全とするかが決まらない)
+    #   ここは (A) で、L1 IF だけ残して VLAN には載せていない
+
+    # VC の Mgmt0 問題: メンバーごとに `Mgmt0` がある。VC を 1 ノードに畳むと (node, name) = (x-acc-01, Mgmt0) が
+    # 2 つになり、L3 IF の `(node, name)` の重複検査で error。回避の案:
+    #   (a) IF の name を `Mgmt0-fpc0` / `Mgmt0-fpc1` のように変える (NetBox の値と乖離する)
+    #   (b) VC の管理 IF は 1 つだけ書く (もう片方を捨てる — IP が片方だけになる)
+    #   (c) 言語に「ノード 1 台に複数の同名の IF」を許す改変を入れる (ADR が要る)
+    # ここでは仮に (a) を採った。name は NetBox の値と乖離するが、member 番号を付けて区別
+
+    - {id: x-acc-01-mgmt0-fpc0, node: x-acc-01, name: Mgmt0-fpc0}
+    - {id: x-acc-01-mgmt0-fpc1, node: x-acc-01, name: Mgmt0-fpc1}
+
+    - {id: x-srv-01-eth0, node: x-srv-01, name: eth0}
+
+  links:
+    - {id: link-x-rtr-01-srv-01, endpoints: [x-rtr-01-ge-0-0-0, x-srv-01-eth0], link_speed: 1G}
+    # ge-0/0/1 (tagged-all) にケーブルは出ていない。link は書かない
+
+layer2:
+  # サブ IF (ge-0/0/0.100): タグ番号が name の中にしかない (eth0.100 の `.100`)。
+  # 仮の規則:
+  #   (A) 名前からタグを取り出す (`\.(\d+)$`)。ADR-0011 D11 は L3 IF の話なので、subif の tag には適用しない
+  #       案が出せる。しかし「推定で埋めない」の方針と緊張する
+  #   (B) untagged_vlan が空なら捨てて報告 (A5)
+  # ここは仮に (A) を採って subif を書いた
+  subinterfaces:
+    - {id: subif-x-rtr-01-ge-0-0-0-100, attaches_to: {interface: x-rtr-01-ge-0-0-0}, vlan_id: 100, name: ge-0/0/0.100,
+       description: "vlan_id was taken from the NetBox interface name ge-0/0/0.100 (fallback)"}
+
+layer3:
+  interfaces:
+    # primary IP。NetBox の IP には IPv4 と IPv6 の区別しかなく、「IF の primary / secondary」は「Device の
+    # primary_ip4 / primary_ip6」で、IF の IP の秩序とは別。
+    - {id: x-rtr-01-ge-0-0-0-l3, node: x-rtr-01, name: ge-0/0/0, ip: 10.0.0.1/32,
+       attaches_to: {interface: x-rtr-01-ge-0-0-0}}
+    # secondary IP: 同じ IF に 10.0.0.2/32 がある (role: secondary)。
+    # 仮の規則:
+    #   (A) 1 つめ (primary) を採り、2 つめを捨てて報告する。捨てる基準は「ip_addresses の `role` で判定」
+    #   (B) 言語に `ip_secondary: [...]` を足す (S3。ADR が要る)
+    # ここは仮に (A) を採った。10.0.0.2/32 は書いていない
+
+    - {id: x-rtr-01-ge-0-0-0-100-l3, node: x-rtr-01, name: ge-0/0/0.100,
+       attaches_to: {subinterface: subif-x-rtr-01-ge-0-0-0-100}, ip: 10.100.0.1/24}
+
+    - {id: x-acc-01-mgmt0-fpc0-l3, node: x-acc-01, name: Mgmt0-fpc0, ip: 192.168.1.11/24,
+       attaches_to: {interface: x-acc-01-mgmt0-fpc0}}
+    - {id: x-acc-01-mgmt0-fpc1-l3, node: x-acc-01, name: Mgmt0-fpc1, ip: 192.168.1.12/24,
+       attaches_to: {interface: x-acc-01-mgmt0-fpc1}}
+
+# VM (vm-floating) は device が空なので、どのホストで動いているかが NetBox にない。
+# nodes.attaches_to が決まらない。捨てて報告 (A5)。labels.cluster だけでは Realization にならない (ADR-0009)

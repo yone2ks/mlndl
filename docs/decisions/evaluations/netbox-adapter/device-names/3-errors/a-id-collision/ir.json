@@ -1,0 +1,31 @@
+{
+  "schema": "mlndl-netbox-ir/1",
+  "netbox_version": "4.7.7",
+  "sites": [
+    {"id": 1, "name": "DC1", "slug": "dc1"}
+  ],
+  "regions": [],
+  "site_groups": [],
+  "locations": [],
+  "tenants": [],
+  "device_roles": [
+    {"id": 1, "name": "Application Server", "slug": "application-server"}
+  ],
+  "platforms": [],
+  "device_types": [
+    {"id": 1, "name": "Flex System", "slug": "flex-system"}
+  ],
+  "virtual_chassis": [],
+  "devices": [
+    {"id": 20, "name": "app-server-1", "role": 1, "site": 1, "device_type": 1},
+    {"id": 106, "name": null, "role": 1, "site": 1, "device_type": 1}
+  ],
+  "interfaces": [
+    {"id": 2001, "device": 20, "name": "eth0", "type": "10gbase-x-sfpp"},
+    {"id": 1006, "device": 106, "name": "eth0", "type": "10gbase-x-sfpp"}
+  ],
+  "cable_paths": [],
+  "circuits": [],
+  "circuit_terminations": [],
+  "provider_networks": []
+}

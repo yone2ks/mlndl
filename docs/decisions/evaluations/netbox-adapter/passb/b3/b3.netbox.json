@@ -1,0 +1,55 @@
+{
+  "_comment": [
+    "b3 — サブ IF (S7)。4 ケース:",
+    "  (a) untagged_vlan のあるサブ IF (正常):     ge-0/0/0.100 + untagged_vlan.vid=100 + IP",
+    "  (b) untagged_vlan のないサブ IF (捨て):     ge-0/0/1.200 (untagged も tagged もない)",
+    "  (c) LAG の上のサブ IF (parent が LAG):     ae0.300 + untagged_vlan.vid=300",
+    "  (d) サブ IF の untagged_vlan が 'タグ剝がし' の意味で書かれていそうなケース:",
+    "      ge-0/0/2.400 + untagged_vlan.vid=400 (QinQ の inner タグなど、実装が別)"
+  ],
+
+  "sites": [{"id": 1, "name": "East Core", "slug": "east-core"}],
+
+  "device_roles": [{"id": 1, "slug": "core"}],
+  "platforms":    [{"id": 1, "slug": "juniper-junos"}],
+
+  "devices": [
+    {"id": 1, "name": "core-01", "role": 1, "site": 1, "platform": 1}
+  ],
+
+  "vlans": [
+    {"id": 10, "vid": 100, "name": "tenant-a-100", "site": 1},
+    {"id": 11, "vid": 300, "name": "tenant-a-300", "site": 1},
+    {"id": 12, "vid": 400, "name": "tenant-b-400", "site": 1}
+  ],
+
+  "interfaces": [
+    {"id": 101, "device": 1, "name": "ge-0/0/0", "type": "1000base-t", "speed": 1000000},
+    {"id": 102, "device": 1, "name": "ge-0/0/0.100", "type": "virtual", "parent": 101,
+     "untagged_vlan": 10,
+     "_note": "(a) 正常。untagged_vlan.vid = 100 をサブ IF のタグとして採る (S7)"},
+
+    {"id": 111, "device": 1, "name": "ge-0/0/1", "type": "1000base-t", "speed": 1000000},
+    {"id": 112, "device": 1, "name": "ge-0/0/1.200", "type": "virtual", "parent": 111,
+     "untagged_vlan": null,
+     "_note": "(b) untagged_vlan なし。ADR-0032 D7 で『捨てて報告』"},
+
+    {"id": 120, "device": 1, "name": "xe-0/0/2", "type": "10gbase-x-sfpp", "lag": 130, "speed": 10000000},
+    {"id": 121, "device": 1, "name": "xe-0/0/3", "type": "10gbase-x-sfpp", "lag": 130, "speed": 10000000},
+    {"id": 130, "device": 1, "name": "ae0", "type": "lag"},
+    {"id": 131, "device": 1, "name": "ae0.300", "type": "virtual", "parent": 130,
+     "untagged_vlan": 11,
+     "_note": "(c) LAG の上のサブ IF。parent が LAG なので subinterface の attaches_to は {lag:}"},
+
+    {"id": 140, "device": 1, "name": "ge-0/0/2", "type": "1000base-t", "speed": 1000000},
+    {"id": 141, "device": 1, "name": "ge-0/0/2.400", "type": "virtual", "parent": 140,
+     "untagged_vlan": 12,
+     "_note": "(d) ふつうに untagged_vlan.vid=400 を取るが、現場の慣習で『このサブ IF がタグを剝がす』意味で書かれている場合は意味が逆になる。アダプターは報告に明示し、補足 YAML で上書きできるようにする"}
+  ],
+
+  "ip_addresses": [
+    {"id": 1001, "address": "10.1.100.1/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 102},
+    {"id": 1003, "address": "10.1.30.1/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 131},
+    {"id": 1004, "address": "10.1.40.1/24", "assigned_object_type": "dcim.interface", "assigned_object_id": 141}
+  ]
+}

@@ -1,0 +1,54 @@
+ndl_version: "1.0"
+
+# ADR-0030 Pass A の試し書き a4: a3 のアップリンクを (a) の形 (vmnic と vSwitch のアップリンクを L1 リンクで結ぶ) で書く
+#
+# 結果: 通る。しかし vmnic (esxi-x-vmnic0 / esxi-x-vmnic1) は ToR への物理リンクと vSwitch への線の 2 本の端になる。
+#       今の検査は「1 つの L1 IF は 1 本のリンクの端まで」を見ていないので、黙って通る (D6 で検査を足すと書けなくなる)。
+#       また、同じ vmnic に 2 つの vSwitch のアップリンクを線で結んでも止められない
+
+meta:
+  name: uplink-by-link
+
+layer1:
+  nodes:
+    - { id: tor1, role: leaf, implementation: physical }
+    - { id: dmz-sw1, role: leaf, implementation: physical }
+    - { id: esxi-x, role: hypervisor, implementation: physical }
+    - { id: vsw-x-int, role: vswitch, attaches_to: esxi-x }
+    - { id: vsw-x-dmz, role: vswitch, attaches_to: esxi-x }
+    - { id: vm-int, role: server, implementation: vm, attaches_to: esxi-x }
+    - { id: vm-dmz, role: server, implementation: vm, attaches_to: esxi-x }
+  interfaces:
+    - { id: tor1-swp1, node: tor1, name: swp1 }
+    - { id: dmz-sw1-eth1, node: dmz-sw1, name: eth1 }
+    - { id: esxi-x-vmnic0, node: esxi-x, name: vmnic0 }
+    - { id: esxi-x-vmnic1, node: esxi-x, name: vmnic1 }
+    - { id: vsw-x-int-up0, node: vsw-x-int, name: uplink0 }
+    - { id: vsw-x-dmz-up0, node: vsw-x-dmz, name: uplink0 }
+    - { id: vsw-x-int-vm-int, node: vsw-x-int, name: vm-int.eth0 }
+    - { id: vsw-x-dmz-vm-dmz, node: vsw-x-dmz, name: vm-dmz.eth0 }
+    - { id: vm-int-eth0, node: vm-int, name: eth0 }
+    - { id: vm-dmz-eth0, node: vm-dmz, name: eth0 }
+  links:
+    - { id: link-tor1-esxi-x, endpoints: [tor1-swp1, esxi-x-vmnic0] }
+    - { id: link-dmz-sw1-esxi-x, endpoints: [dmz-sw1-eth1, esxi-x-vmnic1] }
+    - { id: link-vmnic0-vsw-x-int, endpoints: [esxi-x-vmnic0, vsw-x-int-up0] }   # vmnic0 の 2 本目の線
+    - { id: link-vmnic1-vsw-x-dmz, endpoints: [esxi-x-vmnic1, vsw-x-dmz-up0] }   # vmnic1 の 2 本目の線
+    - { id: link-vm-int, endpoints: [vm-int-eth0, vsw-x-int-vm-int] }
+    - { id: link-vm-dmz, endpoints: [vm-dmz-eth0, vsw-x-dmz-vm-dmz] }
+
+layer2:
+  vlans:
+    - id: vlan-10
+      vlan_id: 10
+      trunk_ports: [{interface: tor1-swp1}, {interface: vsw-x-int-up0}]
+      access_ports: [{interface: vsw-x-int-vm-int}]
+    - id: vlan-10-dmz
+      vlan_id: 10
+      trunk_ports: [{interface: dmz-sw1-eth1}, {interface: vsw-x-dmz-up0}]
+      access_ports: [{interface: vsw-x-dmz-vm-dmz}]
+
+layer3:
+  interfaces:
+    - { id: vm-int-eth0-l3, node: vm-int, name: eth0, attaches_to: {interface: vm-int-eth0}, ip: 10.10.0.21/24 }
+    - { id: vm-dmz-eth0-l3, node: vm-dmz, name: eth0, attaches_to: {interface: vm-dmz-eth0}, ip: 172.16.10.21/24 }
